@@ -482,12 +482,12 @@ export const BvhMonteCarloTab: React.FC<BvhMonteCarloTabProps> = ({
               strokeDasharray="5 4"
             />
             <text
-              x={mcChart.w - mcChart.padR - 4}
-              y={mcChart.targetY - 5}
+              x={mcChart.padL + 6}
+              y={mcChart.targetY - 6}
               fill="#10B981"
               fontSize="9"
               fontFamily="JetBrains Mono, monospace"
-              textAnchor="end"
+              textAnchor="start"
             >
               {`TARGET RMSE ${(mcInput.targetRmse ?? 0.01).toFixed(3)} (40 dB)`}
             </text>

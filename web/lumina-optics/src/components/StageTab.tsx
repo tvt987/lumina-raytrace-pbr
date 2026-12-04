@@ -47,6 +47,7 @@ export const StageTab: React.FC<StageTabProps> = ({
     if (preset === "prism") {
       setGeometry("prism");
       setShowRays(true);
+      setAutoOrbit(false);
     } else if (preset === "bvh") {
       setShowBvh(true);
       setBvhMaxDepth(3);

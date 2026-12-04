@@ -37,9 +37,20 @@ const SPECTRAL_WAVELENGTHS = [410, 455, 500, 545, 590, 640, 690];
 
 function buildSpecimenGeometry(kind: SpecimenGeometry): THREE.BufferGeometry {
   if (kind === "prism") {
-    const geom = new THREE.CylinderGeometry(1.08, 1.08, 1.65, 3, 1);
-    geom.rotateY(Math.PI / 6);
-    geom.rotateZ(Math.PI / 2);
+    const shape = new THREE.Shape();
+    const r = 1.18;
+    shape.moveTo(0, r);
+    shape.lineTo(-r * Math.sin(Math.PI / 3), -r * 0.55);
+    shape.lineTo(r * Math.sin(Math.PI / 3), -r * 0.55);
+    shape.closePath();
+    const geom = new THREE.ExtrudeGeometry(shape, {
+      depth: 1.25,
+      bevelEnabled: true,
+      bevelThickness: 0.05,
+      bevelSize: 0.04,
+      bevelSegments: 3,
+    });
+    geom.center();
     return geom;
   }
   if (kind === "torusknot") {

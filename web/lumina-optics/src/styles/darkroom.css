@@ -182,27 +182,35 @@ body {
 .tab-nav-inner {
   max-width: 1440px;
   margin: 0 auto;
-  padding: 8px 20px;
+  padding: 7px 20px;
   display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+  flex-wrap: nowrap;
+  justify-content: space-between;
 }
 
 .tab-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 8px 13px;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
   border-radius: 7px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 0.73rem;
+  font-size: 0.68rem;
   font-weight: 600;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.015em;
+  text-align: left;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 140ms ease;
+}
+
+.tab-btn svg {
+  flex-shrink: 0;
 }
 
 .tab-btn:hover {
@@ -1011,7 +1019,14 @@ input[type="range"]::-moz-range-thumb {
   color: var(--text-muted);
 }
 
-/* Responsive Mobile (<= 1080px & <= 640px / 390px) */
+/* Responsive Mobile (<= 1180px & <= 640px / 390px) */
+@media (max-width: 1180px) {
+  .tab-nav-inner {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+
 @media (max-width: 1080px) {
   .stage-layout,
   .two-col-grid,
@@ -1054,7 +1069,9 @@ input[type="range"]::-moz-range-thumb {
   .tab-btn {
     width: 100%;
     justify-content: flex-start;
-    font-size: 0.7rem;
+    text-align: left;
+    white-space: normal;
+    font-size: 0.69rem;
     padding: 8px 10px;
   }
 
