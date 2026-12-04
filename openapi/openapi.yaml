@@ -1,0 +1,416 @@
+openapi: 3.1.0
+info:
+  title: Lumina Raytrace PBR & Spectral Optics API
+  version: 3.0.0
+  description: |
+    Physically-Based Path Tracing, Cook-Torrance GGX Microfacet BRDF, Snell/Cauchy
+    Chromatic Dispersion (400nm-700nm), SAH-BVH Traversal Cost Engine (10K-10M tris),
+    and Veach Multiple Importance Sampling (MIS) Convergence microservice.
+  license:
+    name: MIT
+servers:
+  - url: http://localhost:8000
+    description: Local FastAPI physics service
+paths:
+  /health:
+    get:
+      summary: Service health and physics engine readiness
+      operationId: getHealth
+      tags: [System]
+      responses:
+        "200":
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /api/v1/pbr/brdf-slice:
+    post:
+      summary: Evaluate Cook-Torrance GGX microfacet BRDF slice in incidence plane
+      operationId: evaluateBrdfSlice
+      tags: [PBR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BrdfSliceRequest"
+      responses:
+        "200":
+          description: Evaluated angular BRDF slice and energy conservation diagnostics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BrdfSliceResponse"
+        "422":
+          description: Validation error
+  /api/v1/optics/dispersion:
+    post:
+      summary: Compute Snell refraction, prism angular spread, and Cauchy dispersion (400-700nm)
+      operationId: evaluateDispersion
+      tags: [Optics]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DispersionRequest"
+      responses:
+        "200":
+          description: Spectral dispersion profile with Abbe number, Brewster and TIR angles
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DispersionResponse"
+        "422":
+          description: Validation error
+  /api/v1/bvh/benchmark:
+    post:
+      summary: Benchmark Brute-Force O(N) vs Median-Split BVH vs SAH-BVH across 10K-10M triangles
+      operationId: evaluateBvhBenchmark
+      tags: [Acceleration]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BvhBenchmarkRequest"
+      responses:
+        "200":
+          description: Traversal cost comparison, scaling curve, and 3D SAH-BVH wireframe hierarchy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BvhBenchmarkResponse"
+        "422":
+          description: Validation error
+  /api/v1/montecarlo/convergence:
+    post:
+      summary: Compute Monte Carlo variance and RMSE convergence (1-4096 SPP) for Uniform vs Cosine vs Veach MIS
+      operationId: evaluateMonteCarloConvergence
+      tags: [Sampling]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MonteCarloRequest"
+      responses:
+        "200":
+          description: RMSE/PSNR convergence curves and Variance Reduction Factor (VRF)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonteCarloResponse"
+        "422":
+          description: Validation error
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      required: [status, service, version, engines]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        service:
+          type: string
+        version:
+          type: string
+        engines:
+          type: array
+          items:
+            type: string
+    BrdfSliceRequest:
+      type: object
+      properties:
+        roughness:
+          type: number
+          minimum: 0.02
+          maximum: 1.0
+          default: 0.28
+        metallic:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+          default: 0.15
+        ior:
+          type: number
+          minimum: 1.0
+          maximum: 3.0
+          default: 1.52
+        incident_deg:
+          type: number
+          minimum: 0.0
+          maximum: 85.0
+          default: 35.0
+        albedo:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items:
+            type: number
+          default: [0.95, 0.72, 0.28]
+        samples:
+          type: integer
+          minimum: 19
+          maximum: 361
+          default: 91
+    BrdfSamplePoint:
+      type: object
+      required: [view_deg, ndotv, ndoth, vdoth, d_ggx, g_smith, fresnel_luma, specular_luma, diffuse_luma, total_brdf, cosine_weighted]
+      properties:
+        view_deg: { type: number }
+        ndotv: { type: number }
+        ndoth: { type: number }
+        vdoth: { type: number }
+        d_ggx: { type: number }
+        g_smith: { type: number }
+        fresnel_luma: { type: number }
+        specular_luma: { type: number }
+        diffuse_luma: { type: number }
+        total_brdf: { type: number }
+        cosine_weighted: { type: number }
+    BrdfSliceResponse:
+      type: object
+      required: [roughness, alpha, metallic, ior, incident_deg, f0_dielectric, f0_rgb, peak_ndf, specular_peak_deg, fresnel_at_incident, fresnel_at_grazing, hemispherical_albedo_est, energy_conserving, slice]
+      properties:
+        roughness: { type: number }
+        alpha: { type: number }
+        metallic: { type: number }
+        ior: { type: number }
+        incident_deg: { type: number }
+        f0_dielectric: { type: number }
+        f0_rgb:
+          type: array
+          items: { type: number }
+        peak_ndf: { type: number }
+        specular_peak_deg: { type: number }
+        fresnel_at_incident: { type: number }
+        fresnel_at_grazing: { type: number }
+        hemispherical_albedo_est: { type: number }
+        energy_conserving: { type: boolean }
+        slice:
+          type: array
+          items:
+            $ref: "#/components/schemas/BrdfSamplePoint"
+    DispersionRequest:
+      type: object
+      properties:
+        material:
+          type: string
+          enum: [crown_glass, flint_glass, sapphire, diamond, fused_silica, custom]
+          default: crown_glass
+        incident_deg:
+          type: number
+          minimum: 0.0
+          maximum: 85.0
+          default: 48.0
+        prism_apex_deg:
+          type: number
+          minimum: 20.0
+          maximum: 80.0
+          default: 60.0
+        n_medium_outer:
+          type: number
+          minimum: 1.0
+          maximum: 2.0
+          default: 1.00029
+        samples:
+          type: integer
+          minimum: 7
+          maximum: 121
+          default: 31
+        cauchy_a:
+          type: [number, "null"]
+        cauchy_b:
+          type: [number, "null"]
+    SpectralSample:
+      type: object
+      required: [wavelength_nm, ior, refracted_deg, exit_deg, deviation_deg, tir, fresnel_r, fresnel_t, hex_color]
+      properties:
+        wavelength_nm: { type: number }
+        ior: { type: number }
+        refracted_deg: { type: number }
+        exit_deg: { type: [number, "null"] }
+        deviation_deg: { type: [number, "null"] }
+        tir: { type: boolean }
+        fresnel_r: { type: number }
+        fresnel_t: { type: number }
+        hex_color: { type: string }
+    DispersionResponse:
+      type: object
+      required: [material, material_label, cauchy_a, cauchy_b, cauchy_c, abbe_number, n_d_587nm, n_f_486nm, n_c_656nm, angular_spread_deg, brewster_angle_deg, critical_angle_deg, tir_count, spectral_samples]
+      properties:
+        material: { type: string }
+        material_label: { type: string }
+        cauchy_a: { type: number }
+        cauchy_b: { type: number }
+        cauchy_c: { type: number }
+        abbe_number: { type: number }
+        n_d_587nm: { type: number }
+        n_f_486nm: { type: number }
+        n_c_656nm: { type: number }
+        angular_spread_deg: { type: number }
+        brewster_angle_deg: { type: number }
+        critical_angle_deg: { type: number }
+        tir_count: { type: integer }
+        spectral_samples:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpectralSample"
+    BvhBenchmarkRequest:
+      type: object
+      properties:
+        triangle_count:
+          type: integer
+          minimum: 10000
+          maximum: 10000000
+          default: 1000000
+        c_trav:
+          type: number
+          minimum: 0.2
+          maximum: 5.0
+          default: 1.0
+        c_isect:
+          type: number
+          minimum: 0.5
+          maximum: 8.0
+          default: 1.5
+        max_leaf_tris:
+          type: integer
+          minimum: 1
+          maximum: 16
+          default: 4
+        scene_skew:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+          default: 0.68
+        ray_coherence:
+          type: number
+          minimum: 0.2
+          maximum: 1.0
+          default: 0.75
+    StrategyMetrics:
+      type: object
+      required: [strategy, ray_box_tests, ray_tri_tests, total_cost_units, mrays_per_sec, speedup_vs_bruteforce, tree_depth, node_count, memory_mb]
+      properties:
+        strategy:
+          type: string
+          enum: [brute_force, median_split, sah_bvh]
+        ray_box_tests: { type: number }
+        ray_tri_tests: { type: number }
+        total_cost_units: { type: number }
+        mrays_per_sec: { type: number }
+        speedup_vs_bruteforce: { type: number }
+        tree_depth: { type: integer }
+        node_count: { type: integer }
+        memory_mb: { type: number }
+    BvhScalingPoint:
+      type: object
+      required: [triangle_count, brute_force_cost, median_split_cost, sah_bvh_cost, brute_force_mrays, median_split_mrays, sah_bvh_mrays, sah_ray_box_tests, sah_ray_tri_tests]
+      properties:
+        triangle_count: { type: integer }
+        brute_force_cost: { type: number }
+        median_split_cost: { type: number }
+        sah_bvh_cost: { type: number }
+        brute_force_mrays: { type: number }
+        median_split_mrays: { type: number }
+        sah_bvh_mrays: { type: number }
+        sah_ray_box_tests: { type: number }
+        sah_ray_tri_tests: { type: number }
+    BvhTreeNode:
+      type: object
+      required: [id, depth, min_bound, max_bound, tri_count, sah_cost, is_leaf]
+      properties:
+        id: { type: string }
+        depth: { type: integer }
+        min_bound:
+          type: array
+          items: { type: number }
+        max_bound:
+          type: array
+          items: { type: number }
+        tri_count: { type: integer }
+        sah_cost: { type: number }
+        is_leaf: { type: boolean }
+    BvhBenchmarkResponse:
+      type: object
+      required: [triangle_count, optimal_strategy, sah_vs_median_speedup, sah_vs_bruteforce_speedup, strategies, scaling_curve, bvh_tree_nodes]
+      properties:
+        triangle_count: { type: integer }
+        optimal_strategy:
+          type: string
+          enum: [SAH-BVH]
+        sah_vs_median_speedup: { type: number }
+        sah_vs_bruteforce_speedup: { type: number }
+        strategies:
+          type: array
+          items:
+            $ref: "#/components/schemas/StrategyMetrics"
+        scaling_curve:
+          type: array
+          items:
+            $ref: "#/components/schemas/BvhScalingPoint"
+        bvh_tree_nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/BvhTreeNode"
+    MonteCarloRequest:
+      type: object
+      properties:
+        roughness:
+          type: number
+          minimum: 0.04
+          maximum: 1.0
+          default: 0.22
+        light_solid_angle_sr:
+          type: number
+          minimum: 0.01
+          maximum: 2.0
+          default: 0.18
+        max_spp:
+          type: integer
+          minimum: 64
+          maximum: 4096
+          default: 4096
+        power_beta:
+          type: number
+          minimum: 1.0
+          maximum: 2.0
+          default: 2.0
+        target_rmse:
+          type: number
+          minimum: 0.001
+          maximum: 0.1
+          default: 0.01
+    ConvergencePoint:
+      type: object
+      required: [spp, rmse_uniform, rmse_cosine, rmse_mis, psnr_cosine_db, psnr_mis_db]
+      properties:
+        spp: { type: integer }
+        rmse_uniform: { type: number }
+        rmse_cosine: { type: number }
+        rmse_mis: { type: number }
+        psnr_cosine_db: { type: number }
+        psnr_mis_db: { type: number }
+    MonteCarloResponse:
+      type: object
+      required: [roughness, light_solid_angle_sr, power_beta, ground_truth_radiance, sigma_uniform, sigma_cosine, sigma_mis, variance_reduction_factor, spp_for_target_cosine, spp_for_target_mis, empirical_slope_mis, points]
+      properties:
+        roughness: { type: number }
+        light_solid_angle_sr: { type: number }
+        power_beta: { type: number }
+        ground_truth_radiance: { type: number }
+        sigma_uniform: { type: number }
+        sigma_cosine: { type: number }
+        sigma_mis: { type: number }
+        variance_reduction_factor: { type: number }
+        spp_for_target_cosine: { type: integer }
+        spp_for_target_mis: { type: integer }
+        empirical_slope_mis: { type: number }
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConvergencePoint"

@@ -1,0 +1,77 @@
+name: CI & Deploy GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  backend-tests:
+    name: Backend Physics Tests (Python 3.12)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/raytrace-physics-python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: services/raytrace-physics-python/requirements.txt
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+      - name: Run pytest suite
+        run: PYTHONPATH=. pytest -v
+
+  frontend-test-and-build:
+    name: Frontend Optics Tests & Production Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web/lumina-optics
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/lumina-optics/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Run Vitest unit suite
+        run: npm test
+      - name: Typecheck & Vite build
+        run: npm run build
+      - name: Setup Pages
+        if: github.event_name != 'pull_request'
+        uses: actions/configure-pages@v5
+      - name: Upload GitHub Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/lumina-optics/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [backend-tests, frontend-test-and-build]
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
