@@ -9,6 +9,12 @@ import {
   type PbrMaterialState,
 } from "../engine/opticsTwin";
 import type { Dictionary } from "../i18n/translations";
+import {
+  clampFrameDelta,
+  createFpsWindow,
+  recordFpsFrame,
+  shouldRunRenderLoop,
+} from "../utils/studioMotion";
 
 export type CameraPreset = "studio" | "bvh" | "prism";
 export type SpecimenGeometry = "sphere" | "prism" | "torusknot";
@@ -22,6 +28,8 @@ interface ThreePbrStageProps {
   showRays: boolean;
   autoOrbit: boolean;
   bvhMaxDepth: number;
+  paused?: boolean;
+  resetSignal?: number;
   dict: Dictionary["stage"];
 }
 
@@ -166,9 +174,12 @@ export const ThreePbrStage: React.FC<ThreePbrStageProps> = ({
   showRays,
   autoOrbit,
   bvhMaxDepth,
+  paused = false,
+  resetSignal = 0,
   dict,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const fpsPillRef = useRef<HTMLSpanElement | null>(null);
   const [webglFailed, setWebglFailed] = useState(false);
 
   // Mutable refs for live updates without rebuilding WebGL context
@@ -176,6 +187,13 @@ export const ThreePbrStage: React.FC<ThreePbrStageProps> = ({
   const matRef = useRef<THREE.MeshPhysicalMaterial | null>(null);
   const bvhGroupRef = useRef<THREE.Group | null>(null);
   const rayGroupRef = useRef<THREE.Group | null>(null);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const labelsRef = useRef({ paused: dict.pausedGpu, reduced: dict.reducedGpu });
+  labelsRef.current = { paused: dict.pausedGpu, reduced: dict.reducedGpu };
+  const syncLoopRef = useRef<(() => void) | null>(null);
+  const renderOnceRef = useRef<(() => void) | null>(null);
+
   const orbitStateRef = useRef({
     theta: CAMERA_TARGETS.studio.theta,
     phi: CAMERA_TARGETS.studio.phi,
@@ -198,7 +216,12 @@ export const ThreePbrStage: React.FC<ThreePbrStageProps> = ({
     orbitStateRef.current.targetTheta = preset.theta;
     orbitStateRef.current.targetPhi = preset.phi;
     orbitStateRef.current.targetRadius = preset.radius;
-  }, [cameraPreset]);
+    renderOnceRef.current?.();
+  }, [cameraPreset, resetSignal]);
+
+  useEffect(() => {
+    syncLoopRef.current?.();
+  }, [paused, dict.pausedGpu, dict.reducedGpu]);
 
   // Mount Three.js scene once
   useEffect(() => {
@@ -339,6 +362,7 @@ export const ThreePbrStage: React.FC<ThreePbrStageProps> = ({
         0.35,
         Math.min(Math.PI - 0.35, orbitStateRef.current.targetPhi - dy * 0.007),
       );
+      if (rafId === null) renderFrame(0, false);
     };
     const onPointerUp = () => {
       orbitStateRef.current.dragging = false;
@@ -350,6 +374,7 @@ export const ThreePbrStage: React.FC<ThreePbrStageProps> = ({
         3.2,
         Math.min(9.5, orbitStateRef.current.targetRadius + e.deltaY * 0.003),
       );
+      if (rafId === null) renderFrame(0, false);
     };
 
     domEl.addEventListener("pointerdown", onPointerDown);
@@ -364,23 +389,38 @@ export const ThreePbrStage: React.FC<ThreePbrStageProps> = ({
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
+        if (rafId === null) renderFrame(0, false);
       }
     });
     resizeObserver.observe(container);
 
-    let rafId = 0;
-    const clock = new THREE.Clock();
+    // Wave 9: 60Hz/120Hz rAF lifecycle with visibilitychange + IntersectionObserver + reduced-motion
+    const reducedMotionQuery =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+    let prefersReducedMotion = reducedMotionQuery?.matches ?? false;
+    let isDocHidden = typeof document !== "undefined" ? document.hidden : false;
+    let isInViewport = true;
+    let rafId: number | null = null;
+    let lastFrameTs: number | null = null;
+    const fpsWindow = createFpsWindow(performance.now());
 
-    const animate = () => {
-      rafId = window.requestAnimationFrame(animate);
-      const dt = Math.min(clock.getDelta(), 0.05);
+    const setFpsPillState = (text: string, state: "live" | "paused") => {
+      const el = fpsPillRef.current;
+      if (!el) return;
+      el.textContent = text;
+      el.dataset.state = state;
+    };
+
+    const renderFrame = (dt: number, advanceAnim: boolean) => {
       const orb = orbitStateRef.current;
 
-      if (orb.autoOrbit && !orb.dragging) {
+      if (advanceAnim && orb.autoOrbit && !orb.dragging && !prefersReducedMotion) {
         orb.targetTheta += dt * 0.24;
       }
 
-      const damping = 1.0 - Math.exp(-7.5 * dt);
+      const damping = advanceAnim ? 1.0 - Math.exp(-7.5 * dt) : 1;
       orb.theta += (orb.targetTheta - orb.theta) * damping;
       orb.phi += (orb.targetPhi - orb.phi) * damping;
       orb.radius += (orb.targetRadius - orb.radius) * damping;
@@ -392,16 +432,109 @@ export const ThreePbrStage: React.FC<ThreePbrStageProps> = ({
       );
       camera.lookAt(0, -0.05, 0);
 
-      if (meshRef.current) {
+      if (advanceAnim && meshRef.current && !prefersReducedMotion) {
         meshRef.current.rotation.y += dt * 0.14;
       }
 
       renderer.render(scene, camera);
     };
-    animate();
+
+    const animate = (now: number) => {
+      if (
+        !shouldRunRenderLoop({
+          hidden: isDocHidden,
+          inViewport: isInViewport,
+          userPaused: pausedRef.current,
+          reducedMotion: prefersReducedMotion,
+        })
+      ) {
+        rafId = null;
+        lastFrameTs = null;
+        return;
+      }
+      rafId = window.requestAnimationFrame(animate);
+      const dt = lastFrameTs === null ? 0 : Math.min(clampFrameDelta(now, lastFrameTs, 0.05), 0.05);
+      lastFrameTs = now;
+
+      renderFrame(dt, true);
+
+      const fpsText = recordFpsFrame(fpsWindow, now, 500);
+      if (fpsText) {
+        setFpsPillState(fpsText, "live");
+      }
+    };
+
+    const syncLoop = () => {
+      const active = shouldRunRenderLoop({
+        hidden: isDocHidden,
+        inViewport: isInViewport,
+        userPaused: pausedRef.current,
+        reducedMotion: prefersReducedMotion,
+      });
+      if (active) {
+        if (rafId === null) {
+          lastFrameTs = null;
+          fpsWindow.frames = 0;
+          fpsWindow.windowStartMs = performance.now();
+          setFpsPillState(`${fpsWindow.lastFps} FPS | ${fpsWindow.lastFrameMs.toFixed(1)} ms`, "live");
+          rafId = window.requestAnimationFrame(animate);
+        }
+      } else {
+        if (rafId !== null) {
+          window.cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        lastFrameTs = null;
+        setFpsPillState(prefersReducedMotion ? labelsRef.current.reduced : labelsRef.current.paused, "paused");
+        if (!isDocHidden && isInViewport) {
+          renderFrame(0, false);
+        }
+      }
+    };
+
+    syncLoopRef.current = syncLoop;
+    renderOnceRef.current = () => {
+      if (rafId === null && !isDocHidden && isInViewport) {
+        renderFrame(0, false);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      isDocHidden = document.hidden;
+      syncLoop();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    let intersectionObserver: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== "undefined") {
+      intersectionObserver = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[entries.length - 1];
+          if (!entry) return;
+          isInViewport = entry.isIntersecting;
+          syncLoop();
+        },
+        { threshold: 0.05 },
+      );
+      intersectionObserver.observe(container);
+    }
+
+    const onReducedMotionChange = (ev: MediaQueryListEvent) => {
+      prefersReducedMotion = ev.matches;
+      syncLoop();
+    };
+    reducedMotionQuery?.addEventListener("change", onReducedMotionChange);
+
+    renderFrame(0, false);
+    syncLoop();
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      syncLoopRef.current = null;
+      renderOnceRef.current = null;
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      intersectionObserver?.disconnect();
+      reducedMotionQuery?.removeEventListener("change", onReducedMotionChange);
       resizeObserver.disconnect();
       domEl.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
@@ -410,6 +543,12 @@ export const ThreePbrStage: React.FC<ThreePbrStageProps> = ({
 
       disposeGroup(bvhGroup);
       disposeGroup(rayGroup);
+      grid.geometry.dispose();
+      if (Array.isArray(grid.material)) {
+        grid.material.forEach((m) => m.dispose());
+      } else {
+        grid.material.dispose();
+      }
       specimenMesh.geometry.dispose();
       pbrMat.dispose();
       ringGeom.dispose();
@@ -434,6 +573,7 @@ export const ThreePbrStage: React.FC<ThreePbrStageProps> = ({
     mat.clearcoat = material.clearcoat;
     mat.transmission = material.transmission;
     mat.needsUpdate = true;
+    renderOnceRef.current?.();
   }, [
     material.albedoHex,
     material.roughness,
@@ -450,6 +590,7 @@ export const ThreePbrStage: React.FC<ThreePbrStageProps> = ({
     const prev = mesh.geometry;
     mesh.geometry = buildSpecimenGeometry(geometry);
     prev.dispose();
+    renderOnceRef.current?.();
   }, [geometry]);
 
   // Rebuild glowing SAH-BVH nested AABB wireframe hierarchy
@@ -571,6 +712,15 @@ export const ThreePbrStage: React.FC<ThreePbrStageProps> = ({
   return (
     <div className="three-stage-shell">
       <div ref={mountRef} className="three-stage-canvas" aria-label={dict.viewportTitle} />
+      <span
+        ref={fpsPillRef}
+        className="stage-fps-pill"
+        data-testid="stage-fps-pill"
+        data-state="live"
+        aria-live="off"
+      >
+        60 FPS | 16.7 ms
+      </span>
       <div className="stage-hud-bottom">
         <span className="hud-chip">
           <span className="dot dot-gold" /> {dict.dragHint}

@@ -56,6 +56,11 @@ export interface Dictionary {
     };
     fallbackBanner: string;
     dragHint: string;
+    btnPause: string;
+    btnPlay: string;
+    btnResetCam: string;
+    pausedGpu: string;
+    reducedGpu: string;
   };
   brdf: {
     ggxTitle: string;
@@ -148,6 +153,16 @@ export interface Dictionary {
     pipelineNotesTitle: string;
     pipelineNotes: string[];
   };
+  shortcuts: {
+    btnLabel: string;
+    title: string;
+    tabs: string;
+    playPause: string;
+    resetCam: string;
+    locale: string;
+    legend: string;
+    close: string;
+  };
   loading: string;
   footerLeft: string;
   footerRight: string;
@@ -210,6 +225,11 @@ export const TRANSLATIONS: Record<Locale, Dictionary> = {
       },
       fallbackBanner: "SVG OPTICAL FALLBACK ACTIVE // WEBGL CONTEXT UNAVAILABLE",
       dragHint: "Drag viewport to orbit camera | Scroll to zoom",
+      btnPause: "PAUSE",
+      btnPlay: "PLAY",
+      btnResetCam: "RESET",
+      pausedGpu: "PAUSED | 0 GPU",
+      reducedGpu: "REDUCED | 0 GPU",
     },
     brdf: {
       ggxTitle: "Cook-Torrance GGX Microfacet BRDF Analyzer",
@@ -306,6 +326,16 @@ export const TRANSLATIONS: Record<Locale, Dictionary> = {
         "OpenUSD (.usda) binds both UsdPreviewSurface and MaterialX ND_standard_surface_surfaceshader with custom Cauchy A/B/C metadata.",
       ],
     },
+    shortcuts: {
+      btnLabel: "KEYS",
+      title: "DARKROOM KEYBOARD SHORTCUTS",
+      tabs: "Switch optical lab tabs",
+      playPause: "Play / Pause 3D PBR stage",
+      resetCam: "Reset 3D camera smoothly",
+      locale: "Toggle EN / VI language",
+      legend: "Toggle shortcut legend",
+      close: "Close legend",
+    },
     loading: "Calibrating optical module...",
     footerLeft: "LUMINA RAYTRACE PBR v3.0 // COOK-TORRANCE GGX + SAH-BVH + CAUCHY SPECTRAL LAB",
     footerRight: "FASTAPI PYTHON 3.12 + REACT 18 THREE.JS // ZERO-EVAL STRICT CSP",
@@ -366,6 +396,11 @@ export const TRANSLATIONS: Record<Locale, Dictionary> = {
       },
       fallbackBanner: "CHẾ ĐỘ DỰ PHÒNG SVG QUANG HỌC // KHÔNG CÓ WEBGL",
       dragHint: "Kéo chuột để xoay camera | Cuộn để thu phóng",
+      btnPause: "TẠM DỪNG",
+      btnPlay: "CHẠY",
+      btnResetCam: "ĐẶT LẠI",
+      pausedGpu: "TẠM DỪNG | 0 GPU",
+      reducedGpu: "GIẢM CHUYỂN ĐỘNG | 0 GPU",
     },
     brdf: {
       ggxTitle: "Phân Tích BRDF Vi Mặt Cook-Torrance GGX",
@@ -461,6 +496,16 @@ export const TRANSLATIONS: Record<Locale, Dictionary> = {
         "WebGPU WGSL biên dịch sạch trên Naga/Tint và tách riêng năng lượng lớp phủ bóng Clearcoat.",
         "OpenUSD (.usda) gắn đồng thời UsdPreviewSurface và MaterialX ND_standard_surface kèm dữ liệu Cauchy A/B/C.",
       ],
+    },
+    shortcuts: {
+      btnLabel: "PHÍM TẮT",
+      title: "PHÍM TẮT PHÒNG TỐI QUANG HỌC",
+      tabs: "Chuyển đổi 4 tab quang học",
+      playPause: "Tạm dừng / chạy sân khấu PBR 3D",
+      resetCam: "Đặt lại góc camera 3D mượt",
+      locale: "Chuyển đổi ngôn ngữ EN / VI",
+      legend: "Bật / tắt bảng phím tắt",
+      close: "Đóng bảng phím tắt",
     },
     loading: "Đang hiệu chuẩn mô-đun quang học...",
     footerLeft: "LUMINA RAYTRACE PBR v3.0 // PHÒNG LAB GGX + SAH-BVH + QUANG HỌC PHỔ CAUCHY",

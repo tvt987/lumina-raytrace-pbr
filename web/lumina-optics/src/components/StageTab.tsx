@@ -1,4 +1,4 @@
-import React, { Suspense, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import {
   MATERIAL_PRESETS,
   type BrdfSliceResult,
@@ -19,6 +19,10 @@ interface StageTabProps {
   locale: Locale;
   dict: Dictionary["stage"];
   loadingLabel: string;
+  paused?: boolean;
+  onTogglePause?: () => void;
+  cameraResetSeq?: number;
+  onResetCamera?: () => void;
 }
 
 const ALBEDO_SWATCHES = ["#F5B942", "#D6F6FF", "#EEF4FF", "#1E2438", "#6BC4D8", "#C8644B", "#A855F7"];
@@ -32,6 +36,10 @@ export const StageTab: React.FC<StageTabProps> = ({
   locale,
   dict,
   loadingLabel,
+  paused = false,
+  onTogglePause,
+  cameraResetSeq = 0,
+  onResetCamera,
 }) => {
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>("studio");
   const [geometry, setGeometry] = useState<SpecimenGeometry>("sphere");
@@ -39,6 +47,13 @@ export const StageTab: React.FC<StageTabProps> = ({
   const [showRays, setShowRays] = useState(true);
   const [autoOrbit, setAutoOrbit] = useState(true);
   const [bvhMaxDepth, setBvhMaxDepth] = useState(2);
+
+  useEffect(() => {
+    if (cameraResetSeq > 0) {
+      setCameraPreset("studio");
+      setAutoOrbit(true);
+    }
+  }, [cameraResetSeq]);
 
   const visibleNodeCount = bvh.bvhTreeNodes.filter((n) => n.depth <= bvhMaxDepth).length;
 
@@ -73,6 +88,29 @@ export const StageTab: React.FC<StageTabProps> = ({
                 {dict.cameraPresets[preset]}
               </button>
             ))}
+            {onTogglePause && (
+              <button
+                type="button"
+                className={`pill-btn ${paused ? "pill-btn-active" : ""}`}
+                aria-pressed={paused}
+                onClick={onTogglePause}
+                title="Space"
+              >
+                {paused ? dict.btnPlay : dict.btnPause}
+              </button>
+            )}
+            <button
+              type="button"
+              className="pill-btn"
+              onClick={() => {
+                setCameraPreset("studio");
+                setAutoOrbit(true);
+                onResetCamera?.();
+              }}
+              title="R"
+            >
+              {dict.btnResetCam}
+            </button>
           </div>
         </div>
 
@@ -131,6 +169,8 @@ export const StageTab: React.FC<StageTabProps> = ({
               showRays={showRays}
               autoOrbit={autoOrbit}
               bvhMaxDepth={bvhMaxDepth}
+              paused={paused}
+              resetSignal={cameraResetSeq}
               dict={dict}
             />
           </Suspense>

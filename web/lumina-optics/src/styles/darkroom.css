@@ -14,6 +14,7 @@
   --accent-emerald: #10b981;
   --font-display: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ease-studio: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 *,
@@ -31,6 +32,7 @@ body {
   font-family: var(--font-display);
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  overscroll-behavior: contain;
   width: 100%;
 }
 
@@ -1093,5 +1095,198 @@ input[type="range"]::-moz-range-thumb {
 
   .panel {
     padding: 12px;
+  }
+
+  .header-utility-actions {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .header-utility-actions .locale-toggle {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
+/* Wave 9 VIP Pro Ultra Smoothness, Live FPS Telemetry Pill & Shortcut Legend */
+.locale-toggle,
+.tab-btn,
+.pill-btn,
+.mini-btn,
+.preset-chip,
+.swatch-btn,
+.shortcut-trigger-btn,
+.shortcut-close-btn {
+  transition:
+    background-color 180ms var(--ease-studio),
+    border-color 180ms var(--ease-studio),
+    color 180ms var(--ease-studio),
+    transform 180ms var(--ease-studio),
+    box-shadow 180ms var(--ease-studio);
+}
+
+.controls-panel,
+.app-footer {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}
+
+.code-block,
+.table-scroll {
+  overscroll-behavior: contain;
+}
+
+.header-utility-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stage-fps-pill {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(9, 10, 15, 0.86);
+  border: 1px solid rgba(34, 211, 238, 0.45);
+  color: var(--accent-cyan);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.stage-fps-pill[data-state="paused"] {
+  border-color: rgba(245, 158, 11, 0.55);
+  color: var(--accent-gold);
+}
+
+.shortcut-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-radius: 7px;
+  background: var(--bg-panel-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.shortcut-trigger-btn:hover,
+.shortcut-trigger-active {
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.shortcut-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  background: rgba(9, 10, 15, 0.92);
+  color: var(--accent-gold);
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.shortcut-legend-popover {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60;
+  width: min(320px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(18, 20, 30, 0.94);
+  border: 1px solid rgba(245, 158, 11, 0.48);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.shortcut-legend-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--accent-gold);
+}
+
+.shortcut-close-btn {
+  appearance: none;
+  cursor: pointer;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-inset);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+
+.shortcut-close-btn:hover {
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+}
+
+.shortcut-legend-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.shortcut-legend-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+@media print {
+  .controls-panel,
+  .app-footer {
+    content-visibility: visible;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

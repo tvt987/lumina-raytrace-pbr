@@ -1,4 +1,4 @@
-import React, { Suspense, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import {
   MATERIAL_PRESETS,
   evaluateBrdfSlice,
@@ -12,6 +12,7 @@ import {
 } from "./engine/opticsTwin";
 import { TRANSLATIONS, type Locale } from "./i18n/translations";
 import { ApertureIcon, CodeExportIcon, CubeBvhIcon, GlobeIcon, PrismIcon } from "./components/Icons";
+import { resolveStudioShortcut } from "./utils/studioMotion";
 
 const StageTab = React.lazy(() => import("./components/StageTab"));
 const BrdfPrismTab = React.lazy(() => import("./components/BrdfPrismTab"));
@@ -19,6 +20,7 @@ const BvhMonteCarloTab = React.lazy(() => import("./components/BvhMonteCarloTab"
 const ShaderExportTab = React.lazy(() => import("./components/ShaderExportTab"));
 
 type WorkbenchTab = "stage" | "brdf" | "bvh" | "export";
+const WORKBENCH_TABS: WorkbenchTab[] = ["stage", "brdf", "bvh", "export"];
 
 const INITIAL_MATERIAL: PbrMaterialState = {
   presetId: MATERIAL_PRESETS[0].id,
@@ -54,6 +56,9 @@ const INITIAL_MC: MonteCarloInput = {
 export const App: React.FC = () => {
   const [locale, setLocale] = useState<Locale>("en");
   const [activeTab, setActiveTab] = useState<WorkbenchTab>("stage");
+  const [simPaused, setSimPaused] = useState<boolean>(false);
+  const [cameraResetSeq, setCameraResetSeq] = useState<number>(0);
+  const [showShortcuts, setShowShortcuts] = useState<boolean>(false);
   const [material, setMaterial] = useState<PbrMaterialState>(INITIAL_MATERIAL);
   const [bvhInput, setBvhInput] = useState<BvhBenchmarkInput>(INITIAL_BVH);
   const [mcInput, setMcInput] = useState<MonteCarloInput>(INITIAL_MC);
@@ -110,17 +115,45 @@ export const App: React.FC = () => {
     }));
   };
 
-  const handleToggleLocale = () => {
-    const nextLocale: Locale = locale === "en" ? "vi" : "en";
-    setLocale(nextLocale);
-    const preset = MATERIAL_PRESETS.find((p) => p.id === material.presetId);
-    if (preset) {
-      setMaterial((prev) => ({
-        ...prev,
-        name: nextLocale === "vi" ? preset.labelVi : preset.labelEn,
-      }));
-    }
-  };
+  const handleToggleLocale = useCallback(() => {
+    setLocale((prevLocale) => {
+      const nextLocale: Locale = prevLocale === "en" ? "vi" : "en";
+      setMaterial((prevMat) => {
+        const preset = MATERIAL_PRESETS.find((p) => p.id === prevMat.presetId);
+        if (!preset) return prevMat;
+        return {
+          ...prevMat,
+          name: nextLocale === "vi" ? preset.labelVi : preset.labelEn,
+        };
+      });
+      return nextLocale;
+    });
+  }, []);
+
+  // Wave 9 VIP Pro Studio Keyboard Shortcuts (1-4 tabs, Space play/pause, R reset camera, L EN/VI, ? legend)
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const action = resolveStudioShortcut(ev, WORKBENCH_TABS.length);
+      if (!action) return;
+      if (action.type === "tab") {
+        setActiveTab(WORKBENCH_TABS[action.index]);
+      } else if (action.type === "togglePlay") {
+        ev.preventDefault();
+        setSimPaused((prev) => !prev);
+      } else if (action.type === "resetCamera") {
+        setCameraResetSeq((n) => n + 1);
+      } else if (action.type === "toggleLocale") {
+        handleToggleLocale();
+      } else if (action.type === "toggleHelp") {
+        ev.preventDefault();
+        setShowShortcuts((prev) => !prev);
+      } else if (action.type === "closeHelp") {
+        setShowShortcuts(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleToggleLocale]);
 
   const tabItems: { id: WorkbenchTab; label: string; icon: React.ReactNode }[] = [
     { id: "stage", label: dict.tabs.stage, icon: <ApertureIcon size={15} /> },
@@ -164,15 +197,29 @@ export const App: React.FC = () => {
               <strong className="text-emerald">{mc.varianceReductionFactor.toFixed(1)}x</strong>
             </div>
 
-            <button
-              type="button"
-              className="locale-toggle"
-              onClick={handleToggleLocale}
-              aria-label="Toggle language EN / VI"
-            >
-              <GlobeIcon size={14} />
-              <span>{locale === "en" ? "EN / VI" : "VI / EN"}</span>
-            </button>
+            <div className="header-utility-actions">
+              <button
+                type="button"
+                className={`shortcut-trigger-btn ${showShortcuts ? "shortcut-trigger-active" : ""}`}
+                aria-expanded={showShortcuts}
+                aria-label={dict.shortcuts.title}
+                onClick={() => setShowShortcuts((v) => !v)}
+                title="?"
+              >
+                <span className="shortcut-kbd">?</span>
+                <span>{dict.shortcuts.btnLabel}</span>
+              </button>
+
+              <button
+                type="button"
+                className="locale-toggle"
+                onClick={handleToggleLocale}
+                aria-label="Toggle language EN / VI"
+              >
+                <GlobeIcon size={14} />
+                <span>{locale === "en" ? "EN / VI" : "VI / EN"}</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -207,6 +254,10 @@ export const App: React.FC = () => {
               locale={locale}
               dict={dict.stage}
               loadingLabel={dict.loading}
+              paused={simPaused}
+              onTogglePause={() => setSimPaused((v) => !v)}
+              cameraResetSeq={cameraResetSeq}
+              onResetCamera={() => setCameraResetSeq((n) => n + 1)}
             />
           )}
           {activeTab === "brdf" && (
@@ -240,6 +291,49 @@ export const App: React.FC = () => {
         <span>{dict.footerLeft}</span>
         <span className="footer-right">{dict.footerRight}</span>
       </footer>
+
+      {showShortcuts && (
+        <aside
+          className="shortcut-legend-popover"
+          role="dialog"
+          aria-label={dict.shortcuts.title}
+          data-testid="shortcut-legend"
+        >
+          <div className="shortcut-legend-head">
+            <span>{dict.shortcuts.title}</span>
+            <button
+              type="button"
+              className="shortcut-close-btn"
+              onClick={() => setShowShortcuts(false)}
+              aria-label={dict.shortcuts.close}
+            >
+              ESC
+            </button>
+          </div>
+          <ul className="shortcut-legend-list">
+            <li>
+              <kbd className="shortcut-kbd">1-4</kbd>
+              <span>{dict.shortcuts.tabs}</span>
+            </li>
+            <li>
+              <kbd className="shortcut-kbd">Space</kbd>
+              <span>{dict.shortcuts.playPause}</span>
+            </li>
+            <li>
+              <kbd className="shortcut-kbd">R</kbd>
+              <span>{dict.shortcuts.resetCam}</span>
+            </li>
+            <li>
+              <kbd className="shortcut-kbd">L</kbd>
+              <span>{dict.shortcuts.locale}</span>
+            </li>
+            <li>
+              <kbd className="shortcut-kbd">?</kbd>
+              <span>{dict.shortcuts.legend}</span>
+            </li>
+          </ul>
+        </aside>
+      )}
     </div>
   );
 };
