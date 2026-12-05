@@ -20,6 +20,7 @@ const SAMPLE_MATERIAL: PbrMaterialState = {
   incidentDeg: 48,
   opticalMaterial: "diamond",
   prismApexDeg: 60,
+  pathLengthMm: 35,
 };
 
 describe("Shader & OpenUSD MaterialX Exporters", () => {
@@ -88,9 +89,9 @@ describe("Shader & OpenUSD MaterialX Exporters", () => {
 describe("Bilingual EN / VI Translation Integrity & Zero-Emoji Policy", () => {
   it("provides complete EN and VI dictionaries with identical top-level keys", () => {
     expect(Object.keys(TRANSLATIONS.en).sort()).toEqual(Object.keys(TRANSLATIONS.vi).sort());
-    expect(Object.keys(TRANSLATIONS.en.tabs).sort()).toEqual(Object.keys(TRANSLATIONS.vi.tabs).sort());
-    expect(Object.keys(TRANSLATIONS.en.stage.cameraPresets)).toEqual(["studio", "bvh", "prism"]);
-    expect(Object.keys(TRANSLATIONS.vi.stage.cameraPresets)).toEqual(["studio", "bvh", "prism"]);
+    expect(Object.keys(TRANSLATIONS.en.nav).sort()).toEqual(Object.keys(TRANSLATIONS.vi.nav).sort());
+    expect(Object.keys(TRANSLATIONS.en.stage.cameraPresets)).toEqual(["bench", "prism", "bvh", "top"]);
+    expect(Object.keys(TRANSLATIONS.vi.stage.cameraPresets)).toEqual(["bench", "prism", "bvh", "top"]);
   });
 
   it("contains zero emoji codepoints in both EN and VI translations", () => {
@@ -99,10 +100,10 @@ describe("Bilingual EN / VI Translation Integrity & Zero-Emoji Policy", () => {
     expect(emojiPattern.test(JSON.stringify(TRANSLATIONS.vi))).toBe(false);
   });
 
-  it("differentiates EN and VI copy across all 4 workbench tabs", () => {
-    expect(TRANSLATIONS.en.tabs.stage).not.toBe(TRANSLATIONS.vi.tabs.stage);
-    expect(TRANSLATIONS.en.tabs.brdf).not.toBe(TRANSLATIONS.vi.tabs.brdf);
-    expect(TRANSLATIONS.en.tabs.bvh).not.toBe(TRANSLATIONS.vi.tabs.bvh);
-    expect(TRANSLATIONS.en.tabs.export).not.toBe(TRANSLATIONS.vi.tabs.export);
+  it("differentiates EN and VI copy across studio navigation and specimens", () => {
+    expect(TRANSLATIONS.en.nav.bench).not.toBe(TRANSLATIONS.vi.nav.bench);
+    expect(TRANSLATIONS.en.nav.brdf).not.toBe(TRANSLATIONS.vi.nav.brdf);
+    expect(TRANSLATIONS.en.nav.compare).not.toBe(TRANSLATIONS.vi.nav.compare);
+    expect(TRANSLATIONS.en.stage.specimens.prism).not.toBe(TRANSLATIONS.vi.stage.specimens.prism);
   });
 });

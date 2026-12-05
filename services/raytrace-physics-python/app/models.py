@@ -188,3 +188,30 @@ class MonteCarloResponse(BaseModel):
     spp_for_target_mis: int
     empirical_slope_mis: float
     points: list[ConvergencePoint]
+
+
+class AbsorptionRequest(BaseModel):
+    material: OpticalMaterial = Field("crown_glass", description="Optical glass or crystal medium")
+    path_length_mm: float = Field(25.0, ge=0.0, le=500.0, description="Optical path length inside medium in millimeters")
+    samples: int = Field(31, ge=7, le=121, description="Spectral wavelength samples from 400nm to 700nm")
+    sigma_scale: float = Field(1.0, ge=0.1, le=20.0, description="Absorption concentration multiplier")
+
+
+class AbsorptionSample(BaseModel):
+    wavelength_nm: float
+    sigma_a_per_m: float
+    transmittance: float
+    optical_density: float
+    hex_color: str
+
+
+class AbsorptionResponse(BaseModel):
+    material: str
+    material_label: str
+    path_length_mm: float
+    sigma_scale: float
+    rgb_transmittance: list[float]
+    mean_transmittance: float
+    transmittance_550nm: float
+    optical_density_550nm: float
+    samples: list[AbsorptionSample]

@@ -1,5 +1,11 @@
 import React, { useMemo, useState } from "react";
-import { CAUCHY_PRESETS, type BrdfSliceResult, type PbrMaterialState } from "../engine/opticsTwin";
+import {
+  CAUCHY_PRESETS,
+  type AbsorptionResult,
+  type BrdfSliceResult,
+  type DispersionResult,
+  type PbrMaterialState,
+} from "../engine/opticsTwin";
 import { generateExportArtifact, type ExportFormat } from "../engine/shaderExport";
 import type { Dictionary } from "../i18n/translations";
 import { CopyIcon, DownloadIcon } from "./Icons";
@@ -7,10 +13,18 @@ import { CopyIcon, DownloadIcon } from "./Icons";
 interface ShaderExportTabProps {
   material: PbrMaterialState;
   brdf: BrdfSliceResult;
+  dispersion: DispersionResult;
+  absorption: AbsorptionResult;
   dict: Dictionary["exportTab"];
 }
 
-export const ShaderExportTab: React.FC<ShaderExportTabProps> = ({ material, brdf, dict }) => {
+export const ShaderExportTab: React.FC<ShaderExportTabProps> = ({
+  material,
+  brdf,
+  dispersion,
+  absorption,
+  dict,
+}) => {
   const [format, setFormat] = useState<ExportFormat>("glsl");
   const [copied, setCopied] = useState(false);
 
@@ -38,6 +52,41 @@ export const ShaderExportTab: React.FC<ShaderExportTabProps> = ({ material, brdf
     URL.revokeObjectURL(url);
   };
 
+  const handleDownloadSpecJson = () => {
+    const spec = {
+      studio: "Lumina Raytrace PBR — Wave 11 Photometric Spec",
+      material,
+      brdf: {
+        f0Dielectric: brdf.f0Dielectric,
+        alpha: brdf.alpha,
+        peakNdf: brdf.peakNdf,
+        hemisphericalAlbedoEst: brdf.hemisphericalAlbedoEst,
+        energyConserving: brdf.energyConserving,
+      },
+      dispersion: {
+        abbeNumber: dispersion.abbeNumber,
+        nD587nm: dispersion.nD587nm,
+        angularSpreadDeg: dispersion.angularSpreadDeg,
+        brewsterAngleDeg: dispersion.brewsterAngleDeg,
+        criticalAngleDeg: dispersion.criticalAngleDeg,
+        tirCount: dispersion.tirCount,
+      },
+      absorption: {
+        pathLengthMm: absorption.pathLengthMm,
+        transmittance550nm: absorption.transmittance550nm,
+        opticalDensity550nm: absorption.opticalDensity550nm,
+        rgbTransmittance: absorption.rgbTransmittance,
+      },
+    };
+    const blob = new Blob([JSON.stringify(spec, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `lumina_${material.presetId}_photometric_spec.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="export-layout">
       <section className="panel code-panel">
@@ -54,6 +103,12 @@ export const ShaderExportTab: React.FC<ShaderExportTabProps> = ({ material, brdf
             <button type="button" className="action-btn action-btn-gold" onClick={handleDownload}>
               <DownloadIcon size={15} />
               <span>{dict.downloadBtn}</span>
+            </button>
+            <button type="button" className="action-btn" onClick={handleDownloadSpecJson}>
+              <span>{dict.downloadSpecBtn}</span>
+            </button>
+            <button type="button" className="action-btn" onClick={() => window.print()}>
+              <span>{dict.printPdfBtn}</span>
             </button>
           </div>
         </div>
@@ -84,7 +139,7 @@ export const ShaderExportTab: React.FC<ShaderExportTabProps> = ({ material, brdf
             <span className="mono-tag text-gold">{artifact.filename}</span>
             <span className="mono-tag">{`${lines.length} LOC // LIVE SYNC`}</span>
           </div>
-          <pre className="code-pre">
+          <pre className="code-pre scroll-contain">
             <code>
               {lines.map((line, idx) => (
                 <div key={idx} className="code-line">
@@ -114,6 +169,12 @@ export const ShaderExportTab: React.FC<ShaderExportTabProps> = ({ material, brdf
           <div className="prov-row">
             <dt>{dict.provenanceItems.medium}</dt>
             <dd>{cauchy.label}</dd>
+          </div>
+          <div className="prov-row">
+            <dt>{dict.provenanceItems.absorption}</dt>
+            <dd className="mono-val text-emerald">
+              {`${(absorption.transmittance550nm * 100).toFixed(2)}% (OD ${absorption.opticalDensity550nm.toFixed(3)})`}
+            </dd>
           </div>
           <div className="prov-row">
             <dt>{dict.provenanceItems.energy}</dt>

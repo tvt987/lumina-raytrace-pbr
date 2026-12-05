@@ -1,6 +1,8 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import {
+  CAUCHY_PRESETS,
   MATERIAL_PRESETS,
+  evaluateAbsorptionSpectrum,
   evaluateBrdfSlice,
   evaluateBvhBenchmark,
   evaluateDispersion,
@@ -8,32 +10,39 @@ import {
   hexToLinearRgb,
   type BvhBenchmarkInput,
   type MonteCarloInput,
+  type OpticalMaterialId,
   type PbrMaterialState,
 } from "./engine/opticsTwin";
 import { TRANSLATIONS, type Locale } from "./i18n/translations";
-import { ApertureIcon, CodeExportIcon, CubeBvhIcon, GlobeIcon, PrismIcon } from "./components/Icons";
+import { GlobeIcon, PrismIcon } from "./components/Icons";
 import { resolveStudioShortcut } from "./utils/studioMotion";
+import type {
+  LightingRigMode,
+  OpticalCameraPreset,
+  SpecimenId,
+} from "./graphics/opticalBenchScene";
 
-const StageTab = React.lazy(() => import("./components/StageTab"));
-const BrdfPrismTab = React.lazy(() => import("./components/BrdfPrismTab"));
-const BvhMonteCarloTab = React.lazy(() => import("./components/BvhMonteCarloTab"));
-const ShaderExportTab = React.lazy(() => import("./components/ShaderExportTab"));
+// Rule 5: Keep T=0 chunks <= 5 (index, react, three, graphics-aaa, workbench-deep)
+const OpticalStudioStage = React.lazy(() => import("./graphics/OpticalStudioStage"));
+const DeepWorkbench = React.lazy(() => import("./components/DeepWorkbench"));
 
-type WorkbenchTab = "stage" | "brdf" | "bvh" | "export";
-const WORKBENCH_TABS: WorkbenchTab[] = ["stage", "brdf", "bvh", "export"];
+const CAMERA_PRESET_ORDER: OpticalCameraPreset[] = ["bench", "prism", "bvh", "top"];
+const SPECIMEN_ORDER: SpecimenId[] = ["prism", "gold_knot", "titanium_ring", "colorchecker"];
+const ALBEDO_SWATCHES = ["#F5B942", "#D6F6FF", "#EEF4FF", "#B7C7D8", "#6BC4D8", "#E99848"];
 
 const INITIAL_MATERIAL: PbrMaterialState = {
   presetId: MATERIAL_PRESETS[0].id,
   name: MATERIAL_PRESETS[0].labelEn,
   albedoHex: MATERIAL_PRESETS[0].albedoHex,
-  roughness: MATERIAL_PRESETS[0].roughness,
-  metalness: MATERIAL_PRESETS[0].metalness,
-  ior: MATERIAL_PRESETS[0].ior,
-  clearcoat: MATERIAL_PRESETS[0].clearcoat,
-  transmission: MATERIAL_PRESETS[0].transmission,
-  incidentDeg: 42,
-  opticalMaterial: MATERIAL_PRESETS[0].opticalMaterial,
+  roughness: 0.22,
+  metalness: 0.96,
+  ior: 1.52,
+  clearcoat: 0.15,
+  transmission: 0.0,
+  incidentDeg: 48,
+  opticalMaterial: "crown_glass",
   prismApexDeg: 60,
+  pathLengthMm: 35,
 };
 
 const INITIAL_BVH: BvhBenchmarkInput = {
@@ -41,7 +50,7 @@ const INITIAL_BVH: BvhBenchmarkInput = {
   cTrav: 1.0,
   cIsect: 1.5,
   maxLeafTris: 4,
-  sceneSkew: 0.68,
+  sceneSkew: 0.72,
   rayCoherence: 0.78,
 };
 
@@ -55,15 +64,36 @@ const INITIAL_MC: MonteCarloInput = {
 
 export const App: React.FC = () => {
   const [locale, setLocale] = useState<Locale>("en");
-  const [activeTab, setActiveTab] = useState<WorkbenchTab>("stage");
   const [simPaused, setSimPaused] = useState<boolean>(false);
   const [cameraResetSeq, setCameraResetSeq] = useState<number>(0);
   const [showShortcuts, setShowShortcuts] = useState<boolean>(false);
+  const [railCollapsed, setRailCollapsed] = useState<boolean>(false);
+
+  // Live 3D Zeiss Optical Bench State
+  const [cameraPreset, setCameraPreset] = useState<OpticalCameraPreset>("bench");
+  const [lightingMode, setLightingMode] = useState<LightingRigMode>("atelier");
+  const [selectedSpecimen, setSelectedSpecimen] = useState<SpecimenId>("prism");
+  const [showBvh, setShowBvh] = useState<boolean>(false);
+  const [showRays, setShowRays] = useState<boolean>(true);
+  const [bvhHeatmap, setBvhHeatmap] = useState<boolean>(false);
+  const [wipeEnabled, setWipeEnabled] = useState<boolean>(true);
+  const [wipeX, setWipeX] = useState<number>(0.58);
+  const [bvhMaxDepth, setBvhMaxDepth] = useState<number>(2);
+  const [deepMounted, setDeepMounted] = useState<boolean>(false);
+
+  // Rule 5: Defer below-the-fold workbench-deep chunk 180ms after initial hero paint (<= 4 T=0 JS fetches)
+  useEffect(() => {
+    const id = window.setTimeout(() => setDeepMounted(true), 180);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  // Calibrated Optics & Raytracing Twin State
   const [material, setMaterial] = useState<PbrMaterialState>(INITIAL_MATERIAL);
   const [bvhInput, setBvhInput] = useState<BvhBenchmarkInput>(INITIAL_BVH);
   const [mcInput, setMcInput] = useState<MonteCarloInput>(INITIAL_MC);
 
   const dict = TRANSLATIONS[locale];
+  const pathLengthMm = material.pathLengthMm ?? 35;
 
   const brdf = useMemo(
     () =>
@@ -89,31 +119,51 @@ export const App: React.FC = () => {
     [material.opticalMaterial, material.incidentDeg, material.prismApexDeg],
   );
 
+  const absorption = useMemo(
+    () =>
+      evaluateAbsorptionSpectrum({
+        material: material.opticalMaterial,
+        pathLengthMm,
+        samples: 31,
+      }),
+    [material.opticalMaterial, pathLengthMm],
+  );
+
   const bvh = useMemo(() => evaluateBvhBenchmark(bvhInput), [bvhInput]);
   const mc = useMemo(() => evaluateMonteCarloConvergence(mcInput), [mcInput]);
 
   const sahStrategy = bvh.strategies[2];
 
-  const handlePatchMaterial = (patch: Partial<PbrMaterialState>) => {
+  const handlePatchMaterial = useCallback((patch: Partial<PbrMaterialState>) => {
     setMaterial((prev) => ({ ...prev, ...patch }));
-  };
+  }, []);
 
-  const handleSelectPreset = (presetId: string) => {
-    const found = MATERIAL_PRESETS.find((p) => p.id === presetId);
-    if (!found) return;
-    setMaterial((prev) => ({
-      ...prev,
-      presetId: found.id,
-      name: locale === "vi" ? found.labelVi : found.labelEn,
-      albedoHex: found.albedoHex,
-      roughness: found.roughness,
-      metalness: found.metalness,
-      ior: found.ior,
-      clearcoat: found.clearcoat,
-      transmission: found.transmission,
-      opticalMaterial: found.opticalMaterial,
-    }));
-  };
+  const handleSelectPreset = useCallback(
+    (presetId: string) => {
+      const found = MATERIAL_PRESETS.find((p) => p.id === presetId);
+      if (!found) return;
+      setMaterial((prev) => ({
+        ...prev,
+        presetId: found.id,
+        name: locale === "vi" ? found.labelVi : found.labelEn,
+        albedoHex: found.albedoHex,
+        roughness: found.roughness,
+        metalness: found.metalness,
+        ior: found.ior,
+        clearcoat: found.clearcoat,
+        transmission: found.transmission,
+        opticalMaterial: found.opticalMaterial,
+      }));
+      if (found.transmission > 0.5) {
+        setSelectedSpecimen("prism");
+      } else if (found.id === "anodized_titanium") {
+        setSelectedSpecimen("titanium_ring");
+      } else {
+        setSelectedSpecimen("gold_knot");
+      }
+    },
+    [locale],
+  );
 
   const handleToggleLocale = useCallback(() => {
     setLocale((prevLocale) => {
@@ -130,18 +180,48 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  // Wave 9 VIP Pro Studio Keyboard Shortcuts (1-4 tabs, Space play/pause, R reset camera, L EN/VI, ? legend)
+  const handleSelectSpecimen = useCallback((specimen: SpecimenId) => {
+    setSelectedSpecimen(specimen);
+    if (specimen === "prism") {
+      setShowRays(true);
+    }
+  }, []);
+
+  const handleCameraPreset = useCallback((preset: OpticalCameraPreset) => {
+    setCameraPreset(preset);
+    if (preset === "prism") {
+      setSelectedSpecimen("prism");
+      setShowRays(true);
+    } else if (preset === "bvh") {
+      setShowBvh(true);
+      setBvhMaxDepth(3);
+    }
+  }, []);
+
+  const handleResetCamera = useCallback(() => {
+    setCameraPreset("bench");
+    setCameraResetSeq((n) => n + 1);
+  }, []);
+
+  // Rule 12: Explicit smooth scroll ONLY inside navigation click handlers (never global CSS)
+  const scrollToSection = (sectionId: string) => {
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
-      const action = resolveStudioShortcut(ev, WORKBENCH_TABS.length);
+      const action = resolveStudioShortcut(ev, CAMERA_PRESET_ORDER.length);
       if (!action) return;
       if (action.type === "tab") {
-        setActiveTab(WORKBENCH_TABS[action.index]);
+        handleCameraPreset(CAMERA_PRESET_ORDER[action.index]);
       } else if (action.type === "togglePlay") {
         ev.preventDefault();
         setSimPaused((prev) => !prev);
       } else if (action.type === "resetCamera") {
-        setCameraResetSeq((n) => n + 1);
+        handleResetCamera();
       } else if (action.type === "toggleLocale") {
         handleToggleLocale();
       } else if (action.type === "toggleHelp") {
@@ -153,14 +233,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleToggleLocale]);
-
-  const tabItems: { id: WorkbenchTab; label: string; icon: React.ReactNode }[] = [
-    { id: "stage", label: dict.tabs.stage, icon: <ApertureIcon size={15} /> },
-    { id: "brdf", label: dict.tabs.brdf, icon: <PrismIcon size={15} /> },
-    { id: "bvh", label: dict.tabs.bvh, icon: <CubeBvhIcon size={15} /> },
-    { id: "export", label: dict.tabs.export, icon: <CodeExportIcon size={15} /> },
-  ];
+  }, [handleCameraPreset, handleResetCamera, handleToggleLocale]);
 
   return (
     <div className="app-shell">
@@ -168,16 +241,35 @@ export const App: React.FC = () => {
         <div className="top-bar-inner">
           <div className="brand-block">
             <div className="brand-emblem" aria-hidden="true">
-              <PrismIcon size={22} />
+              <PrismIcon size={20} />
             </div>
             <div className="brand-copy">
               <div className="brand-title-row">
                 <h1>{dict.brandTitle}</h1>
                 <span className="version-badge">{dict.versionBadge}</span>
+                <span className="twin-badge">{dict.engineTwinBadge}</span>
               </div>
               <p className="brand-subtitle">{dict.brandSubtitle}</p>
             </div>
           </div>
+
+          <nav className="anchor-nav" aria-label="Studio sections">
+            <button type="button" className="nav-pill" onClick={() => scrollToSection("hero-bench")}>
+              {dict.nav.bench}
+            </button>
+            <button type="button" className="nav-pill" onClick={() => scrollToSection("lab-brdf")}>
+              {dict.nav.brdf}
+            </button>
+            <button type="button" className="nav-pill" onClick={() => scrollToSection("lab-bvh")}>
+              {dict.nav.bvh}
+            </button>
+            <button type="button" className="nav-pill" onClick={() => scrollToSection("lab-compare")}>
+              {dict.nav.compare}
+            </button>
+            <button type="button" className="nav-pill" onClick={() => scrollToSection("lab-export")}>
+              {dict.nav.export}
+            </button>
+          </nav>
 
           <div className="header-telemetry">
             <div className="kpi-pill">
@@ -189,12 +281,16 @@ export const App: React.FC = () => {
               <strong className="text-violet">{dispersion.abbeNumber.toFixed(1)}</strong>
             </div>
             <div className="kpi-pill">
+              <span>{dict.headerKpis.beerT}</span>
+              <strong className="text-emerald">{(absorption.transmittance550nm * 100).toFixed(0)}%</strong>
+            </div>
+            <div className="kpi-pill">
               <span>{dict.headerKpis.sahThroughput}</span>
-              <strong className="text-cyan">{sahStrategy.mraysPerSec.toFixed(1)} Mrays/s</strong>
+              <strong className="text-cyan">{sahStrategy.mraysPerSec.toFixed(0)} M/s</strong>
             </div>
             <div className="kpi-pill">
               <span>{dict.headerKpis.misVrf}</span>
-              <strong className="text-emerald">{mc.varianceReductionFactor.toFixed(1)}x</strong>
+              <strong className="text-gold">{mc.varianceReductionFactor.toFixed(1)}x</strong>
             </div>
 
             <div className="header-utility-actions">
@@ -204,7 +300,6 @@ export const App: React.FC = () => {
                 aria-expanded={showShortcuts}
                 aria-label={dict.shortcuts.title}
                 onClick={() => setShowShortcuts((v) => !v)}
-                title="?"
               >
                 <span className="shortcut-kbd">?</span>
                 <span>{dict.shortcuts.btnLabel}</span>
@@ -222,69 +317,331 @@ export const App: React.FC = () => {
             </div>
           </div>
         </div>
-
-        <nav className="tab-nav" aria-label="Workbench tabs">
-          <div className="tab-nav-inner" role="tablist">
-            {tabItems.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === tab.id}
-                className={`tab-btn ${activeTab === tab.id ? "tab-btn-active" : ""}`}
-                onClick={() => setActiveTab(tab.id)}
-              >
-                {tab.icon}
-                <span>{tab.label}</span>
-              </button>
-            ))}
-          </div>
-        </nav>
       </header>
 
       <main className="main-stage">
-        <Suspense fallback={<div className="tab-suspense">{dict.loading}</div>}>
-          {activeTab === "stage" && (
-            <StageTab
+        {/* PERSISTENT ABOVE-THE-FOLD HERO 3D OPTICAL BENCH (>= 64% x 580px) */}
+        <section
+          id="hero-bench"
+          className={`hero-studio-grid ${railCollapsed ? "hero-rail-collapsed" : ""}`}
+        >
+          <div className="hero-viewport-column">
+            <div className="viewport-frame hero-viewport-frame">
+              <Suspense fallback={<div className="stage-loading">{dict.loading}</div>}>
+                <OpticalStudioStage
+                  material={material}
+                  bvhNodes={bvh.bvhTreeNodes}
+                  bvhMaxDepth={bvhMaxDepth}
+                  cameraPreset={cameraPreset}
+                  lightingMode={lightingMode}
+                  selectedSpecimen={selectedSpecimen}
+                  showBvh={showBvh}
+                  showRays={showRays}
+                  bvhHeatmap={bvhHeatmap}
+                  wipeEnabled={wipeEnabled}
+                  wipeX={wipeX}
+                  paused={simPaused}
+                  resetSignal={cameraResetSeq}
+                  onChangeCameraPreset={handleCameraPreset}
+                  onToggleLightingMode={() =>
+                    setLightingMode((m) => (m === "atelier" ? "obsidian" : "atelier"))
+                  }
+                  onSelectSpecimen={handleSelectSpecimen}
+                  onChangeWipeX={setWipeX}
+                  onToggleWipe={() => setWipeEnabled((v) => !v)}
+                  onToggleBvh={() => setShowBvh((v) => !v)}
+                  onToggleHeatmap={() => setBvhHeatmap((v) => !v)}
+                  onToggleRays={() => setShowRays((v) => !v)}
+                  onTogglePause={() => setSimPaused((v) => !v)}
+                  onResetCamera={handleResetCamera}
+                  dict={dict.stage}
+                />
+              </Suspense>
+            </div>
+
+            {/* Live Photometric Telemetry Strip directly below persistent 3D bench */}
+            <div className="readout-strip">
+              <div className="readout-cell">
+                <span className="readout-label">{dict.stage.readouts.f0Dielectric}</span>
+                <strong className="readout-value text-gold">{brdf.f0Dielectric.toFixed(4)}</strong>
+              </div>
+              <div className="readout-cell">
+                <span className="readout-label">{dict.stage.readouts.peakNdf}</span>
+                <strong className="readout-value text-cyan">{brdf.peakNdf.toFixed(2)}</strong>
+              </div>
+              <div className="readout-cell">
+                <span className="readout-label">{dict.stage.readouts.abbeNumber}</span>
+                <strong className="readout-value text-violet">{dispersion.abbeNumber.toFixed(1)}</strong>
+              </div>
+              <div className="readout-cell">
+                <span className="readout-label">{dict.stage.readouts.beerT550}</span>
+                <strong className="readout-value text-emerald">
+                  {(absorption.transmittance550nm * 100).toFixed(1)}%
+                </strong>
+              </div>
+              <div className="readout-cell">
+                <span className="readout-label">{dict.stage.readouts.tirStatus}</span>
+                <strong className={`readout-value ${dispersion.tirCount > 0 ? "text-gold" : "text-emerald"}`}>
+                  {dispersion.tirCount > 0
+                    ? `${dict.stage.readouts.tirActive} (${dispersion.tirCount})`
+                    : dict.stage.readouts.tirClear}
+                </strong>
+              </div>
+              <div className="readout-cell">
+                <span className="readout-label">{dict.stage.readouts.energyStatus}</span>
+                <strong className={`readout-value ${brdf.energyConserving ? "text-emerald" : "text-gold"}`}>
+                  {brdf.energyConserving ? dict.stage.readouts.energyPass : dict.stage.readouts.energyWarn}
+                </strong>
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT DOCKED ZEISS OPTICAL CALIBRATION RAIL (Collapsible, Zero-Ellipsis EN/VI) */}
+          <aside className="panel controls-rail" aria-label={dict.stage.controlsTitle}>
+            <div className="rail-head">
+              <h2 className="panel-title">{dict.stage.controlsTitle}</h2>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => setRailCollapsed((v) => !v)}
+              >
+                {railCollapsed ? dict.stage.expandRail : dict.stage.collapseRail}
+              </button>
+            </div>
+
+            {!railCollapsed && (
+              <div className="rail-body">
+                <div className="control-section">
+                  <span className="section-label">{dict.stage.specimenLabel}</span>
+                  <div className="specimen-grid">
+                    {SPECIMEN_ORDER.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`preset-chip ${selectedSpecimen === id ? "preset-chip-active" : ""}`}
+                        onClick={() => handleSelectSpecimen(id)}
+                      >
+                        <span>{dict.stage.specimens[id]}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="control-section">
+                  <span className="section-label">{dict.stage.opticalMediumLabel}</span>
+                  <div className="medium-grid">
+                    {(Object.keys(CAUCHY_PRESETS) as Exclude<OpticalMaterialId, "custom">[]).map((key) => {
+                      const p = CAUCHY_PRESETS[key];
+                      const shortName =
+                        locale === "vi"
+                          ? key === "crown_glass"
+                            ? "BK7 Crown"
+                            : key === "flint_glass"
+                              ? "SF11 Flint"
+                              : key === "sapphire"
+                                ? "Sapphire"
+                                : key === "diamond"
+                                  ? "Kim Cương"
+                                  : "Thạch Anh"
+                          : key === "crown_glass"
+                            ? "BK7 Crown"
+                            : key === "flint_glass"
+                              ? "SF11 Flint"
+                              : key === "sapphire"
+                                ? "Sapphire"
+                                : key === "diamond"
+                                  ? "Diamond"
+                                  : "Fused Silica";
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          className={`mini-btn ${material.opticalMaterial === key ? "mini-btn-cyan" : ""}`}
+                          onClick={() =>
+                            handlePatchMaterial({
+                              opticalMaterial: key,
+                              ior: Number(p.a.toFixed(2)),
+                            })
+                          }
+                        >
+                          {shortName}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="control-section">
+                  <span className="section-label">{dict.stage.presetsLabel}</span>
+                  <div className="preset-grid">
+                    {MATERIAL_PRESETS.slice(0, 4).map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        className={`preset-chip ${material.presetId === preset.id ? "preset-chip-active" : ""}`}
+                        onClick={() => handleSelectPreset(preset.id)}
+                      >
+                        <span className="swatch-dot" style={{ backgroundColor: preset.albedoHex }} />
+                        <span>{locale === "vi" ? preset.labelVi : preset.labelEn}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="control-section">
+                  <div className="slider-head">
+                    <span className="section-label">{dict.stage.albedoLabel}</span>
+                    <span className="mono-val">{material.albedoHex}</span>
+                  </div>
+                  <div className="swatch-row">
+                    {ALBEDO_SWATCHES.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        aria-label={`Albedo ${hex}`}
+                        className={`swatch-btn ${material.albedoHex.toUpperCase() === hex ? "swatch-btn-active" : ""}`}
+                        style={{ backgroundColor: hex }}
+                        onClick={() => handlePatchMaterial({ albedoHex: hex })}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className="sliders-stack">
+                  <label className="slider-row">
+                    <div className="slider-head">
+                      <span>{dict.stage.incidentDeg}</span>
+                      <span className="mono-val text-gold">{material.incidentDeg.toFixed(0)}°</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={10}
+                      max={78}
+                      step={1}
+                      value={material.incidentDeg}
+                      onChange={(e) => handlePatchMaterial({ incidentDeg: parseFloat(e.target.value) })}
+                    />
+                  </label>
+
+                  <label className="slider-row">
+                    <div className="slider-head">
+                      <span>{dict.stage.roughness}</span>
+                      <span className="mono-val text-gold">{material.roughness.toFixed(2)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.04}
+                      max={0.95}
+                      step={0.01}
+                      value={material.roughness}
+                      onChange={(e) => handlePatchMaterial({ roughness: parseFloat(e.target.value) })}
+                    />
+                  </label>
+
+                  <label className="slider-row">
+                    <div className="slider-head">
+                      <span>{dict.stage.metalness}</span>
+                      <span className="mono-val text-cyan">{material.metalness.toFixed(2)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.0}
+                      max={1.0}
+                      step={0.01}
+                      value={material.metalness}
+                      onChange={(e) => handlePatchMaterial({ metalness: parseFloat(e.target.value) })}
+                    />
+                  </label>
+
+                  <label className="slider-row">
+                    <div className="slider-head">
+                      <span>{dict.stage.ior}</span>
+                      <span className="mono-val text-violet">{material.ior.toFixed(2)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1.05}
+                      max={2.45}
+                      step={0.01}
+                      value={material.ior}
+                      onChange={(e) => handlePatchMaterial({ ior: parseFloat(e.target.value) })}
+                    />
+                  </label>
+
+                  <label className="slider-row">
+                    <div className="slider-head">
+                      <span>{dict.stage.pathLengthMm}</span>
+                      <span className="mono-val text-emerald">{pathLengthMm.toFixed(0)} mm</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={5}
+                      max={250}
+                      step={5}
+                      value={pathLengthMm}
+                      onChange={(e) => handlePatchMaterial({ pathLengthMm: parseFloat(e.target.value) })}
+                    />
+                  </label>
+
+                  <label className="slider-row">
+                    <div className="slider-head">
+                      <span>{dict.stage.wipeSplit}</span>
+                      <span className="mono-val text-gold">{Math.round(wipeX * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={12}
+                      max={88}
+                      step={1}
+                      value={Math.round(wipeX * 100)}
+                      onChange={(e) => {
+                        setWipeEnabled(true);
+                        setWipeX(parseFloat(e.target.value) / 100);
+                      }}
+                    />
+                  </label>
+
+                  <label className="slider-row">
+                    <div className="slider-head">
+                      <span>{dict.stage.bvhDepthLabel}</span>
+                      <span className="mono-val text-cyan">0..{bvhMaxDepth}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={3}
+                      step={1}
+                      value={bvhMaxDepth}
+                      onChange={(e) => setBvhMaxDepth(parseInt(e.target.value, 10))}
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+          </aside>
+        </section>
+
+        {/* BELOW-THE-FOLD DEEP PHOTOMETRIC WORKBENCH (ONE SINGLE LAZY CHUNK, DEFERRED 180MS!) */}
+        {deepMounted && (
+          <Suspense fallback={<div className="tab-suspense">{dict.loading}</div>}>
+            <DeepWorkbench
               material={material}
               onChangeMaterial={handlePatchMaterial}
               onSelectPreset={handleSelectPreset}
               brdf={brdf}
-              bvh={bvh}
-              locale={locale}
-              dict={dict.stage}
-              loadingLabel={dict.loading}
-              paused={simPaused}
-              onTogglePause={() => setSimPaused((v) => !v)}
-              cameraResetSeq={cameraResetSeq}
-              onResetCamera={() => setCameraResetSeq((n) => n + 1)}
-            />
-          )}
-          {activeTab === "brdf" && (
-            <BrdfPrismTab
-              material={material}
-              onChangeMaterial={handlePatchMaterial}
-              brdf={brdf}
               dispersion={dispersion}
-              locale={locale}
-              dict={dict.brdf}
-            />
-          )}
-          {activeTab === "bvh" && (
-            <BvhMonteCarloTab
+              absorption={absorption}
               bvhInput={bvhInput}
               onChangeBvh={(patch) => setBvhInput((prev) => ({ ...prev, ...patch }))}
               bvh={bvh}
               mcInput={mcInput}
               onChangeMc={(patch) => setMcInput((prev) => ({ ...prev, ...patch }))}
               mc={mc}
-              dict={dict.bvh}
+              locale={locale}
+              dict={dict}
             />
-          )}
-          {activeTab === "export" && (
-            <ShaderExportTab material={material} brdf={brdf} dict={dict.exportTab} />
-          )}
-        </Suspense>
+          </Suspense>
+        )}
       </main>
 
       <footer className="app-footer">
@@ -313,7 +670,7 @@ export const App: React.FC = () => {
           <ul className="shortcut-legend-list">
             <li>
               <kbd className="shortcut-kbd">1-4</kbd>
-              <span>{dict.shortcuts.tabs}</span>
+              <span>{dict.shortcuts.cameras}</span>
             </li>
             <li>
               <kbd className="shortcut-kbd">Space</kbd>

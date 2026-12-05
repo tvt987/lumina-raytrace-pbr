@@ -1,0 +1,668 @@
+{
+  "version": "11.0",
+  "tolerance": 0.0001,
+  "schlick_fresnel": [
+    {
+      "name": "bk7_normal",
+      "ior": 1.5,
+      "vdoth": 1.0,
+      "expected_f0": 0.04,
+      "expected_f": 0.04
+    },
+    {
+      "name": "bk7_45deg",
+      "ior": 1.5,
+      "vdoth": 0.70710678,
+      "expected_f0": 0.04,
+      "expected_f": 0.04206927
+    },
+    {
+      "name": "bk7_grazing",
+      "ior": 1.5,
+      "vdoth": 0.0348995,
+      "expected_f0": 0.04,
+      "expected_f": 0.84377397
+    },
+    {
+      "name": "flint_30deg",
+      "ior": 1.78,
+      "vdoth": 0.8660254,
+      "expected_f0": 0.07872263,
+      "expected_f": 0.0787624
+    },
+    {
+      "name": "diamond_normal",
+      "ior": 2.417,
+      "vdoth": 1.0,
+      "expected_f0": 0.17196883,
+      "expected_f": 0.17196883
+    },
+    {
+      "name": "diamond_60deg",
+      "ior": 2.417,
+      "vdoth": 0.5,
+      "expected_f0": 0.17196883,
+      "expected_f": 0.19784481
+    },
+    {
+      "name": "vacuum_normal",
+      "ior": 1.0,
+      "vdoth": 1.0,
+      "expected_f0": 0.0,
+      "expected_f": 0.0
+    }
+  ],
+  "ggx_ndf_and_smith": [
+    {
+      "name": "mirror_peak",
+      "roughness": 0.08,
+      "ndoth": 1.0,
+      "ndotv": 0.8,
+      "ndotl": 0.8,
+      "expected_alpha": 0.0064,
+      "expected_d_ggx": 7771.23745567,
+      "expected_g1_v": 0.99999418,
+      "expected_g1_l": 0.99999418,
+      "expected_g_smith": 0.99998836,
+      "expected_multiscatter_f0_09": 1.0017533
+    },
+    {
+      "name": "gold_medium",
+      "roughness": 0.22,
+      "ndoth": 0.92,
+      "ndotv": 0.75,
+      "ndotl": 0.65,
+      "expected_alpha": 0.0484,
+      "expected_d_ggx": 0.03080477,
+      "expected_g1_v": 0.99954485,
+      "expected_g1_l": 0.99920071,
+      "expected_g_smith": 0.99874593,
+      "expected_multiscatter_f0_09": 1.01294444
+    },
+    {
+      "name": "titanium_rough",
+      "roughness": 0.35,
+      "ndoth": 0.78,
+      "ndotv": 0.5,
+      "ndotl": 0.7,
+      "expected_alpha": 0.1225,
+      "expected_d_ggx": 0.02974535,
+      "expected_g1_v": 0.98899164,
+      "expected_g1_l": 0.99612544,
+      "expected_g_smith": 0.98515973,
+      "expected_multiscatter_f0_09": 1.03230646
+    },
+    {
+      "name": "matte_grazing",
+      "roughness": 0.85,
+      "ndoth": 0.6,
+      "ndotv": 0.2,
+      "ndotl": 0.4,
+      "expected_alpha": 0.7225,
+      "expected_d_ggx": 0.24240787,
+      "expected_g1_v": 0.4275273,
+      "expected_g1_l": 0.68165258,
+      "expected_g_smith": 0.29142509,
+      "expected_multiscatter_f0_09": 1.19273736
+    },
+    {
+      "name": "clamp_floor",
+      "roughness": 0.02,
+      "ndoth": 0.99,
+      "ndotv": 0.9,
+      "ndotl": 0.85,
+      "expected_alpha": 0.0004,
+      "expected_d_ggx": 0.0001286,
+      "expected_g1_v": 0.99999994,
+      "expected_g1_l": 0.99999993,
+      "expected_g_smith": 0.99999986,
+      "expected_multiscatter_f0_09": 1.00011106
+    }
+  ],
+  "brdf_slices": [
+    {
+      "name": "brushed_gold",
+      "input": {
+        "roughness": 0.22,
+        "metallic": 0.96,
+        "ior": 1.52,
+        "incident_deg": 38.0,
+        "albedo": [
+          0.92,
+          0.58,
+          0.12
+        ],
+        "samples": 91
+      },
+      "expected": {
+        "roughness": 0.22,
+        "alpha": 0.0484,
+        "metallic": 0.96,
+        "ior": 1.52,
+        "incident_deg": 38.0,
+        "f0_dielectric": 0.04258,
+        "f0_rgb": [
+          0.884903,
+          0.558503,
+          0.116903
+        ],
+        "peak_ndf": 129.80765,
+        "specular_peak_deg": 37.16,
+        "fresnel_at_incident": 0.596185,
+        "fresnel_at_grazing": 0.934257,
+        "hemispherical_albedo_est": 0.543734,
+        "energy_conserving": true
+      }
+    },
+    {
+      "name": "bk7_dielectric",
+      "input": {
+        "roughness": 0.14,
+        "metallic": 0.0,
+        "ior": 1.52,
+        "incident_deg": 42.0,
+        "albedo": [
+          0.82,
+          0.88,
+          0.92
+        ],
+        "samples": 91
+      },
+      "expected": {
+        "roughness": 0.14,
+        "alpha": 0.0196,
+        "metallic": 0.0,
+        "ior": 1.52,
+        "incident_deg": 42.0,
+        "f0_dielectric": 0.04258,
+        "f0_rgb": [
+          0.04258,
+          0.04258,
+          0.04258
+        ],
+        "peak_ndf": 602.59671,
+        "specular_peak_deg": 41.07,
+        "fresnel_at_incident": 0.04365,
+        "fresnel_at_grazing": 0.844194,
+        "hemispherical_albedo_est": 0.846306,
+        "energy_conserving": true
+      }
+    },
+    {
+      "name": "rough_matte",
+      "input": {
+        "roughness": 0.78,
+        "metallic": 0.0,
+        "ior": 1.45,
+        "incident_deg": 30.0,
+        "albedo": [
+          0.75,
+          0.75,
+          0.75
+        ],
+        "samples": 91
+      },
+      "expected": {
+        "roughness": 0.78,
+        "alpha": 0.6084,
+        "metallic": 0.0,
+        "ior": 1.45,
+        "incident_deg": 30.0,
+        "f0_dielectric": 0.033736,
+        "f0_rgb": [
+          0.033736,
+          0.033736,
+          0.033736
+        ],
+        "peak_ndf": 0.85985,
+        "specular_peak_deg": 88.0,
+        "fresnel_at_incident": 0.033778,
+        "fresnel_at_grazing": 0.842755,
+        "hemispherical_albedo_est": 0.744879,
+        "energy_conserving": true
+      }
+    }
+  ],
+  "beer_lambert": {
+    "scalar": [
+      {
+        "name": "zero_path",
+        "sigma_a_per_m": 4.5,
+        "path_length_m": 0.0,
+        "expected_t": 1.0,
+        "expected_od": -0.0
+      },
+      {
+        "name": "bk7_25mm",
+        "sigma_a_per_m": 1.25,
+        "path_length_m": 0.025,
+        "expected_t": 0.96923323,
+        "expected_od": 0.0135717
+      },
+      {
+        "name": "flint_50mm",
+        "sigma_a_per_m": 12.4,
+        "path_length_m": 0.05,
+        "expected_t": 0.53794444,
+        "expected_od": 0.26926258
+      },
+      {
+        "name": "sapphire_100mm",
+        "sigma_a_per_m": 3.85,
+        "path_length_m": 0.1,
+        "expected_t": 0.68045064,
+        "expected_od": 0.16720338
+      },
+      {
+        "name": "dense_200mm",
+        "sigma_a_per_m": 18.0,
+        "path_length_m": 0.2,
+        "expected_t": 0.02732372,
+        "expected_od": 1.56346013
+      }
+    ],
+    "spectra": [
+      {
+        "name": "bk7_35mm",
+        "input": {
+          "material": "crown_glass",
+          "path_length_mm": 35.0,
+          "samples": 31,
+          "sigma_scale": 1.0
+        },
+        "expected": {
+          "material": "crown_glass",
+          "material_label": "BK7 Borosilicate Crown Glass",
+          "path_length_mm": 35.0,
+          "sigma_scale": 1.0,
+          "rgb_transmittance": [
+            0.953797,
+            0.969751,
+            0.958992
+          ],
+          "mean_transmittance": 0.957454,
+          "transmittance_550nm": 0.969751,
+          "optical_density_550nm": 0.01334
+        }
+      },
+      {
+        "name": "flint_60mm",
+        "input": {
+          "material": "flint_glass",
+          "path_length_mm": 60.0,
+          "samples": 31,
+          "sigma_scale": 1.0
+        },
+        "expected": {
+          "material": "flint_glass",
+          "material_label": "SF11 Dense Optical Flint",
+          "path_length_mm": 60.0,
+          "sigma_scale": 1.0,
+          "rgb_transmittance": [
+            0.86881,
+            0.8794,
+            0.80316
+          ],
+          "mean_transmittance": 0.831912,
+          "transmittance_550nm": 0.8794,
+          "optical_density_550nm": 0.055813
+        }
+      },
+      {
+        "name": "sapphire_80mm",
+        "input": {
+          "material": "sapphire",
+          "path_length_mm": 80.0,
+          "samples": 31,
+          "sigma_scale": 1.5
+        },
+        "expected": {
+          "material": "sapphire",
+          "material_label": "Optical Sapphire (Al2O3)",
+          "path_length_mm": 80.0,
+          "sigma_scale": 1.5,
+          "rgb_transmittance": [
+            0.789617,
+            0.699983,
+            0.826773
+          ],
+          "mean_transmittance": 0.761694,
+          "transmittance_550nm": 0.699983,
+          "optical_density_550nm": 0.154912
+        }
+      },
+      {
+        "name": "diamond_40mm",
+        "input": {
+          "material": "diamond",
+          "path_length_mm": 40.0,
+          "samples": 31,
+          "sigma_scale": 1.0
+        },
+        "expected": {
+          "material": "diamond",
+          "material_label": "Cubic Diamond (C)",
+          "path_length_mm": 40.0,
+          "sigma_scale": 1.0,
+          "rgb_transmittance": [
+            0.972999,
+            0.975936,
+            0.951629
+          ],
+          "mean_transmittance": 0.962877,
+          "transmittance_550nm": 0.975936,
+          "optical_density_550nm": 0.010579
+        }
+      },
+      {
+        "name": "silica_120mm",
+        "input": {
+          "material": "fused_silica",
+          "path_length_mm": 120.0,
+          "samples": 31,
+          "sigma_scale": 1.0
+        },
+        "expected": {
+          "material": "fused_silica",
+          "material_label": "Fused Silica (SiO2)",
+          "path_length_mm": 120.0,
+          "sigma_scale": 1.0,
+          "rgb_transmittance": [
+            0.942615,
+            0.958658,
+            0.95838
+          ],
+          "mean_transmittance": 0.949449,
+          "transmittance_550nm": 0.958658,
+          "optical_density_550nm": 0.018336
+        }
+      }
+    ]
+  },
+  "cauchy_dispersion": [
+    {
+      "name": "bk7_48deg_60apex",
+      "input": {
+        "material": "crown_glass",
+        "incident_deg": 48.0,
+        "prism_apex_deg": 60.0,
+        "n_medium_outer": 1.00029,
+        "samples": 31,
+        "cauchy_a": null,
+        "cauchy_b": null
+      },
+      "expected": {
+        "material": "crown_glass",
+        "material_label": "BK7 Borosilicate Crown Glass",
+        "cauchy_a": 1.5046,
+        "cauchy_b": 0.0042,
+        "cauchy_c": 0.0,
+        "abbe_number": 64.43,
+        "n_d_587nm": 1.516766,
+        "n_f_486nm": 1.522372,
+        "n_c_656nm": 1.514352,
+        "angular_spread_deg": 1.6008,
+        "brewster_angle_deg": 56.596,
+        "critical_angle_deg": 41.261,
+        "tir_count": 0
+      },
+      "n_400nm": 1.53085,
+      "n_700nm": 1.513171
+    },
+    {
+      "name": "flint_52deg_60apex",
+      "input": {
+        "material": "flint_glass",
+        "incident_deg": 52.0,
+        "prism_apex_deg": 60.0,
+        "n_medium_outer": 1.00029,
+        "samples": 31,
+        "cauchy_a": null,
+        "cauchy_b": null
+      },
+      "expected": {
+        "material": "flint_glass",
+        "material_label": "SF11 Dense Optical Flint",
+        "cauchy_a": 1.7376,
+        "cauchy_b": 0.01318,
+        "cauchy_c": 0.00032,
+        "abbe_number": 26.684,
+        "n_d_587nm": 1.778463,
+        "n_f_486nm": 1.799101,
+        "n_c_656nm": 1.769927,
+        "angular_spread_deg": 9.5299,
+        "brewster_angle_deg": 60.645,
+        "critical_angle_deg": 34.225,
+        "tir_count": 12
+      },
+      "n_400nm": 1.832475,
+      "n_700nm": 1.765831
+    },
+    {
+      "name": "diamond_tir_12deg",
+      "input": {
+        "material": "diamond",
+        "incident_deg": 12.0,
+        "prism_apex_deg": 60.0,
+        "n_medium_outer": 1.00029,
+        "samples": 31,
+        "cauchy_a": null,
+        "cauchy_b": null
+      },
+      "expected": {
+        "material": "diamond",
+        "material_label": "Cubic Diamond (C)",
+        "cauchy_a": 2.382,
+        "cauchy_b": 0.01215,
+        "cauchy_c": 0.00018,
+        "abbe_number": 55.734,
+        "n_d_587nm": 2.418705,
+        "n_f_486nm": 2.436636,
+        "n_c_656nm": 2.411181,
+        "angular_spread_deg": 0.0,
+        "brewster_angle_deg": 67.532,
+        "critical_angle_deg": 24.429,
+        "tir_count": 31
+      },
+      "n_400nm": 2.464969,
+      "n_700nm": 2.407546
+    },
+    {
+      "name": "diamond_exit_68deg_42apex",
+      "input": {
+        "material": "diamond",
+        "incident_deg": 68.0,
+        "prism_apex_deg": 42.0,
+        "n_medium_outer": 1.00029,
+        "samples": 31,
+        "cauchy_a": null,
+        "cauchy_b": null
+      },
+      "expected": {
+        "material": "diamond",
+        "material_label": "Cubic Diamond (C)",
+        "cauchy_a": 2.382,
+        "cauchy_b": 0.01215,
+        "cauchy_c": 0.00018,
+        "abbe_number": 55.734,
+        "n_d_587nm": 2.418705,
+        "n_f_486nm": 2.436636,
+        "n_c_656nm": 2.411181,
+        "angular_spread_deg": 4.1435,
+        "brewster_angle_deg": 67.532,
+        "critical_angle_deg": 24.429,
+        "tir_count": 0
+      },
+      "n_400nm": 2.464969,
+      "n_700nm": 2.407546
+    },
+    {
+      "name": "sapphire_45deg_55apex",
+      "input": {
+        "material": "sapphire",
+        "incident_deg": 45.0,
+        "prism_apex_deg": 55.0,
+        "n_medium_outer": 1.00029,
+        "samples": 31,
+        "cauchy_a": null,
+        "cauchy_b": null
+      },
+      "expected": {
+        "material": "sapphire",
+        "material_label": "Optical Sapphire (Al2O3)",
+        "cauchy_a": 1.7545,
+        "cauchy_b": 0.00568,
+        "cauchy_c": 0.0,
+        "abbe_number": 71.076,
+        "n_d_587nm": 1.770953,
+        "n_f_486nm": 1.778535,
+        "n_c_656nm": 1.767688,
+        "angular_spread_deg": 3.3434,
+        "brewster_angle_deg": 60.541,
+        "critical_angle_deg": 34.391,
+        "tir_count": 0
+      },
+      "n_400nm": 1.79,
+      "n_700nm": 1.766092
+    }
+  ],
+  "sah_bvh": [
+    {
+      "name": "skewed_1m",
+      "input": {
+        "triangle_count": 1000000,
+        "c_trav": 1.0,
+        "c_isect": 1.5,
+        "max_leaf_tris": 4,
+        "scene_skew": 0.72,
+        "ray_coherence": 0.78
+      },
+      "expected": {
+        "sah_vs_median_speedup": 3.943,
+        "sah_vs_bruteforce_speedup": 45140.9,
+        "sah_cost": 37.25,
+        "median_cost": 146.89,
+        "brute_cost": 1681500.0,
+        "sah_mrays": 112.74,
+        "sah_box_tests": 27.99,
+        "sah_tri_tests": 6.18,
+        "tree_node_count": 15
+      }
+    },
+    {
+      "name": "uniform_100k",
+      "input": {
+        "triangle_count": 100000,
+        "c_trav": 1.0,
+        "c_isect": 1.5,
+        "max_leaf_tris": 4,
+        "scene_skew": 0.1,
+        "ray_coherence": 0.85
+      },
+      "expected": {
+        "sah_vs_median_speedup": 2.073,
+        "sah_vs_bruteforce_speedup": 5701.4,
+        "sah_cost": 28.48,
+        "median_cost": 59.03,
+        "brute_cost": 162375.0,
+        "sah_mrays": 147.47,
+        "sah_box_tests": 20.75,
+        "sah_tri_tests": 5.16,
+        "tree_node_count": 15
+      }
+    },
+    {
+      "name": "ultra_10m",
+      "input": {
+        "triangle_count": 10000000,
+        "c_trav": 1.2,
+        "c_isect": 2.0,
+        "max_leaf_tris": 4,
+        "scene_skew": 0.85,
+        "ray_coherence": 0.65
+      },
+      "expected": {
+        "sah_vs_median_speedup": 4.358,
+        "sah_vs_bruteforce_speedup": 420931.9,
+        "sah_cost": 56.66,
+        "median_cost": 246.93,
+        "brute_cost": 23850000.0,
+        "sah_mrays": 74.12,
+        "sah_box_tests": 35.31,
+        "sah_tri_tests": 7.15,
+        "tree_node_count": 15
+      }
+    }
+  ],
+  "monte_carlo_mis": [
+    {
+      "name": "glossy_small_light",
+      "input": {
+        "roughness": 0.14,
+        "light_solid_angle_sr": 0.08,
+        "max_spp": 4096,
+        "power_beta": 2.0,
+        "target_rmse": 0.01
+      },
+      "expected": {
+        "roughness": 0.14,
+        "light_solid_angle_sr": 0.08,
+        "power_beta": 2.0,
+        "ground_truth_radiance": 56.073354,
+        "sigma_uniform": 4.37181,
+        "sigma_cosine": 3.25865,
+        "sigma_mis": 0.44113,
+        "variance_reduction_factor": 54.567,
+        "spp_for_target_cosine": 106188,
+        "spp_for_target_mis": 1946,
+        "empirical_slope_mis": -0.5
+      }
+    },
+    {
+      "name": "medium_rough",
+      "input": {
+        "roughness": 0.28,
+        "light_solid_angle_sr": 0.22,
+        "max_spp": 4096,
+        "power_beta": 2.0,
+        "target_rmse": 0.01
+      },
+      "expected": {
+        "roughness": 0.28,
+        "light_solid_angle_sr": 0.22,
+        "power_beta": 2.0,
+        "ground_truth_radiance": 5.250706,
+        "sigma_uniform": 2.10167,
+        "sigma_cosine": 1.46847,
+        "sigma_mis": 0.38998,
+        "variance_reduction_factor": 14.179,
+        "spp_for_target_cosine": 21565,
+        "spp_for_target_mis": 1521,
+        "empirical_slope_mis": -0.5
+      }
+    },
+    {
+      "name": "balance_heuristic",
+      "input": {
+        "roughness": 0.18,
+        "light_solid_angle_sr": 0.12,
+        "max_spp": 1024,
+        "power_beta": 1.0,
+        "target_rmse": 0.02
+      },
+      "expected": {
+        "roughness": 0.18,
+        "light_solid_angle_sr": 0.12,
+        "power_beta": 1.0,
+        "ground_truth_radiance": 22.792739,
+        "sigma_uniform": 3.34486,
+        "sigma_cosine": 2.45927,
+        "sigma_mis": 0.44808,
+        "variance_reduction_factor": 30.123,
+        "spp_for_target_cosine": 15121,
+        "spp_for_target_mis": 502,
+        "empirical_slope_mis": -0.5
+      }
+    }
+  ]
+}

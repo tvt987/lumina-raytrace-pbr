@@ -6,6 +6,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.models import (
+    AbsorptionRequest,
+    AbsorptionResponse,
     BrdfSliceRequest,
     BrdfSliceResponse,
     BvhBenchmarkRequest,
@@ -17,6 +19,7 @@ from app.models import (
     MonteCarloResponse,
 )
 from app.physics import (
+    evaluate_absorption_spectrum,
     evaluate_brdf_slice,
     evaluate_bvh_benchmark,
     evaluate_dispersion,
@@ -55,6 +58,7 @@ def health() -> HealthResponse:
         engines=[
             "cook-torrance-ggx",
             "cauchy-dispersion",
+            "beer-lambert-absorption",
             "sah-bvh",
             "veach-mis",
         ],
@@ -69,6 +73,11 @@ def brdf_slice(request: BrdfSliceRequest) -> BrdfSliceResponse:
 @app.post("/api/v1/optics/dispersion", response_model=DispersionResponse, tags=["Optics"])
 def optics_dispersion(request: DispersionRequest) -> DispersionResponse:
     return evaluate_dispersion(request)
+
+
+@app.post("/api/v1/optics/absorption", response_model=AbsorptionResponse, tags=["Optics"])
+def optics_absorption(request: AbsorptionRequest) -> AbsorptionResponse:
+    return evaluate_absorption_spectrum(request)
 
 
 @app.post("/api/v1/bvh/benchmark", response_model=BvhBenchmarkResponse, tags=["Acceleration"])

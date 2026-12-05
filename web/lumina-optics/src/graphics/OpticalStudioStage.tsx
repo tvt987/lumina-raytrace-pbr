@@ -1,0 +1,604 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import type { BvhTreeNode, PbrMaterialState } from '../engine/opticsTwin';
+import type { Dictionary } from '../i18n/translations';
+import {
+  OPTICAL_CAMERA_PRESETS,
+  ZeissOpticalBenchScene,
+  type LightingRigMode,
+  type OpticalCameraPreset,
+  type OpticalProbeReading,
+  type SpecimenId,
+} from './opticalBenchScene';
+import { HoverCalloutManager } from './spatialToolsOverlay';
+import { StudioStageRuntime, dampValue, type RenderTier } from './studioStageRuntime';
+
+export interface OpticalStudioStageProps {
+  readonly material: PbrMaterialState;
+  readonly bvhNodes: readonly BvhTreeNode[];
+  readonly bvhMaxDepth: number;
+  readonly cameraPreset: OpticalCameraPreset;
+  readonly lightingMode: LightingRigMode;
+  readonly selectedSpecimen: SpecimenId;
+  readonly showBvh: boolean;
+  readonly showRays: boolean;
+  readonly bvhHeatmap: boolean;
+  readonly wipeEnabled: boolean;
+  readonly wipeX: number;
+  readonly paused: boolean;
+  readonly resetSignal: number;
+  readonly onChangeCameraPreset: (preset: OpticalCameraPreset) => void;
+  readonly onToggleLightingMode: () => void;
+  readonly onSelectSpecimen: (specimen: SpecimenId) => void;
+  readonly onChangeWipeX: (x: number) => void;
+  readonly onToggleWipe: () => void;
+  readonly onToggleBvh: () => void;
+  readonly onToggleHeatmap: () => void;
+  readonly onToggleRays: () => void;
+  readonly onTogglePause: () => void;
+  readonly onResetCamera: () => void;
+  readonly dict: Dictionary['stage'];
+}
+
+export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
+  material,
+  bvhNodes,
+  bvhMaxDepth,
+  cameraPreset,
+  lightingMode,
+  selectedSpecimen,
+  showBvh,
+  showRays,
+  bvhHeatmap,
+  wipeEnabled,
+  wipeX,
+  paused,
+  resetSignal,
+  onChangeCameraPreset,
+  onToggleLightingMode,
+  onSelectSpecimen,
+  onChangeWipeX,
+  onToggleWipe,
+  onToggleBvh,
+  onToggleHeatmap,
+  onToggleRays,
+  onTogglePause,
+  onResetCamera,
+  dict,
+}) => {
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const fpsPillRef = useRef<HTMLSpanElement | null>(null);
+  const calloutCardRef = useRef<HTMLDivElement | null>(null);
+  const calloutDotRef = useRef<HTMLSpanElement | null>(null);
+
+  const runtimeRef = useRef<StudioStageRuntime | null>(null);
+  const benchRef = useRef<ZeissOpticalBenchScene | null>(null);
+  const calloutMgrRef = useRef<HoverCalloutManager>(new HoverCalloutManager());
+
+  const [webglFailed, setWebglFailed] = useState(false);
+  const [hoveredSpecimen, setHoveredSpecimen] = useState<SpecimenId | null>(null);
+  const [probeReading, setProbeReading] = useState<OpticalProbeReading | null>(null);
+  const [calloutMeta, setCalloutMeta] = useState<{
+    title: string;
+    subtitle: string;
+    badge: string;
+  } | null>(null);
+
+  const hoveredRef = useRef<SpecimenId | null>(null);
+  const selectedRef = useRef<SpecimenId>(selectedSpecimen);
+  selectedRef.current = selectedSpecimen;
+  const calloutPinnedRef = useRef<boolean>(false);
+
+  const onSelectSpecimenRef = useRef(onSelectSpecimen);
+  onSelectSpecimenRef.current = onSelectSpecimen;
+
+  const orbitRef = useRef({
+    theta: OPTICAL_CAMERA_PRESETS.bench.theta,
+    phi: OPTICAL_CAMERA_PRESETS.bench.phi,
+    radius: OPTICAL_CAMERA_PRESETS.bench.radius,
+    targetTheta: OPTICAL_CAMERA_PRESETS.bench.theta,
+    targetPhi: OPTICAL_CAMERA_PRESETS.bench.phi,
+    targetRadius: OPTICAL_CAMERA_PRESETS.bench.radius,
+    lookAt: new THREE.Vector3(...OPTICAL_CAMERA_PRESETS.bench.lookAt),
+    targetLookAt: new THREE.Vector3(...OPTICAL_CAMERA_PRESETS.bench.lookAt),
+    dragging: false,
+    downX: 0,
+    downY: 0,
+    lastX: 0,
+    lastY: 0,
+    movedPx: 0,
+  });
+
+  // Sync camera preset / reset smoothly
+  useEffect(() => {
+    const spec = OPTICAL_CAMERA_PRESETS[cameraPreset];
+    orbitRef.current.targetTheta = spec.theta;
+    orbitRef.current.targetPhi = spec.phi;
+    orbitRef.current.targetRadius = spec.radius;
+    orbitRef.current.targetLookAt.set(spec.lookAt[0], spec.lookAt[1], spec.lookAt[2]);
+    // Snap immediately when paused so screenshots & user toggles reflect immediately
+    if (paused && runtimeRef.current) {
+      orbitRef.current.theta = spec.theta;
+      orbitRef.current.phi = spec.phi;
+      orbitRef.current.radius = spec.radius;
+      orbitRef.current.lookAt.copy(orbitRef.current.targetLookAt);
+      runtimeRef.current.renderSingleFrame(0.016);
+    }
+  }, [cameraPreset, resetSignal, paused]);
+
+  const handleZoomStep = useCallback((delta: number) => {
+    orbitRef.current.targetRadius = Math.max(
+      2.6,
+      Math.min(10.5, orbitRef.current.targetRadius + delta),
+    );
+    if (runtimeRef.current) {
+      runtimeRef.current.renderSingleFrame(0.016);
+    }
+  }, []);
+
+  // Mount persistent WebGL2 StudioStageRuntime ONCE
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    const scenePlaceholder = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(40, 1000 / 620, 0.1, 80);
+
+    let runtime: StudioStageRuntime;
+    let bench: ZeissOpticalBenchScene;
+    try {
+      runtime = new StudioStageRuntime({
+        container,
+        scene: scenePlaceholder,
+        camera,
+        hasRaycast: true,
+        swiftshaderMinFrameIntervalMs: 145,
+        swiftshaderMaxDpr: 1.0,
+        onResize: (w, h, dpr) => {
+          benchRef.current?.setResolution(w, h, dpr);
+        },
+        onHudTelemetry: (fpsClamped: number, cpuMs: number, tier: RenderTier) => {
+          // Rule 3 + Rule 9: Clamped <= 60 FPS + real CPU ms via direct DOM ref mutation (0 setState in rAF!)
+          const el = fpsPillRef.current;
+          if (!el) return;
+          const tag = tier === 'balanced-swiftshader' ? 'SW' : 'GPU';
+          el.textContent = `${fpsClamped} FPS · ${cpuMs.toFixed(1)}ms | ${tag}`;
+        },
+      });
+      bench = new ZeissOpticalBenchScene(runtime.renderer, runtime.renderTier, runtime.registry);
+      // Swap scene cleanly into runtime
+      (runtime as unknown as { scene: THREE.Scene }).scene = bench.scene;
+      benchRef.current = bench;
+      runtimeRef.current = runtime;
+      const rect = container.getBoundingClientRect();
+      bench.setResolution(
+        Math.max(1, rect.width || 1000),
+        Math.max(1, rect.height || 620),
+        runtime.renderer.getPixelRatio(),
+      );
+    } catch {
+      setWebglFailed(true);
+      return;
+    }
+
+    const domEl = runtime.renderer.domElement;
+
+    const performRaycast = (clientX: number, clientY: number) => {
+      const rect = domEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      runtime.scratch.vec2A.set(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      runtime.scratch.raycaster.setFromCamera(runtime.scratch.vec2A, camera);
+      const hits = runtime.scratch.raycaster.intersectObjects(bench.pickTargets, false);
+      return hits.length > 0 ? hits[0] : null;
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      orbitRef.current.dragging = true;
+      orbitRef.current.downX = e.clientX;
+      orbitRef.current.downY = e.clientY;
+      orbitRef.current.lastX = e.clientX;
+      orbitRef.current.lastY = e.clientY;
+      orbitRef.current.movedPx = 0;
+      domEl.style.cursor = 'grabbing';
+    };
+
+    let lastHoverTs = 0;
+    const onPointerMove = (e: PointerEvent) => {
+      if (orbitRef.current.dragging) {
+        const dx = e.clientX - orbitRef.current.lastX;
+        const dy = e.clientY - orbitRef.current.lastY;
+        orbitRef.current.lastX = e.clientX;
+        orbitRef.current.lastY = e.clientY;
+        orbitRef.current.movedPx += Math.hypot(dx, dy);
+        orbitRef.current.targetTheta -= dx * 0.0065;
+        orbitRef.current.targetPhi = Math.max(
+          0.22,
+          Math.min(1.48, orbitRef.current.targetPhi - dy * 0.006),
+        );
+        return;
+      }
+
+      const now = performance.now();
+      if (now - lastHoverTs < 65) return;
+      lastHoverTs = now;
+      const hit = performRaycast(e.clientX, e.clientY);
+      const id = (hit?.object.userData?.specimenId as SpecimenId | undefined) ?? null;
+      if (id !== hoveredRef.current) {
+        hoveredRef.current = id;
+        setHoveredSpecimen(id);
+        domEl.style.cursor = id ? 'pointer' : 'grab';
+      }
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (!orbitRef.current.dragging) return;
+      orbitRef.current.dragging = false;
+      domEl.style.cursor = hoveredRef.current ? 'pointer' : 'grab';
+
+      // Click-to-mutate + Pixel BRDF Eyedropper Probe when movement < 6px
+      if (orbitRef.current.movedPx < 6) {
+        const hit = performRaycast(e.clientX, e.clientY);
+        if (hit) {
+          const reading = bench.evaluateProbeAtHit(hit, camera);
+          if (reading) {
+            calloutPinnedRef.current = true;
+            setProbeReading(reading);
+            onSelectSpecimenRef.current(reading.specimenId);
+          }
+        }
+      }
+    };
+
+    // Rule 12: NEVER call e.preventDefault() on bare mouse wheel!
+    // Only intercept & zoom when Ctrl/Meta/Alt modifier key is held.
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        e.preventDefault();
+        orbitRef.current.targetRadius = Math.max(
+          2.6,
+          Math.min(10.5, orbitRef.current.targetRadius + e.deltaY * 0.003),
+        );
+      }
+    };
+
+    domEl.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    domEl.addEventListener('wheel', onWheel, { passive: false });
+
+    runtime.start((dt, elapsedSec) => {
+      const orb = orbitRef.current;
+      orb.theta = dampValue(orb.theta, orb.targetTheta, 8.5, dt);
+      orb.phi = dampValue(orb.phi, orb.targetPhi, 8.5, dt);
+      orb.radius = dampValue(orb.radius, orb.targetRadius, 8.5, dt);
+      orb.lookAt.x = dampValue(orb.lookAt.x, orb.targetLookAt.x, 8.5, dt);
+      orb.lookAt.y = dampValue(orb.lookAt.y, orb.targetLookAt.y, 8.5, dt);
+      orb.lookAt.z = dampValue(orb.lookAt.z, orb.targetLookAt.z, 8.5, dt);
+
+      camera.position.set(
+        orb.lookAt.x + orb.radius * Math.sin(orb.phi) * Math.sin(orb.theta),
+        orb.lookAt.y + orb.radius * Math.cos(orb.phi),
+        orb.lookAt.z + orb.radius * Math.sin(orb.phi) * Math.cos(orb.theta),
+      );
+      camera.lookAt(orb.lookAt);
+
+      bench.updateFrame(dt, elapsedSec);
+
+      // Update projected 3D callout pin transform directly via DOM ref (0 setState in rAF!)
+      const cardEl = calloutCardRef.current;
+      const dotEl = calloutDotRef.current;
+      if (cardEl && dotEl) {
+        const w = container.clientWidth || 1000;
+        const h = container.clientHeight || 620;
+        const shouldShow = hoveredRef.current !== null || calloutPinnedRef.current;
+        const pins = shouldShow
+          ? calloutMgrRef.current.projectVisiblePins(
+              bench.calloutAnchors,
+              hoveredRef.current,
+              selectedRef.current,
+              camera,
+              w,
+              h,
+            )
+          : [];
+        const activePin = pins[0];
+        if (activePin) {
+          cardEl.style.opacity = '1';
+          cardEl.style.transform = `translate3d(${Math.round(activePin.cardX)}px, ${Math.round(activePin.cardY)}px, 0)`;
+          dotEl.style.opacity = '1';
+          dotEl.style.transform = `translate3d(${Math.round(activePin.anchorX - 5)}px, ${Math.round(activePin.anchorY - 5)}px, 0)`;
+        } else {
+          cardEl.style.opacity = '0';
+          dotEl.style.opacity = '0';
+        }
+      }
+    });
+
+    return () => {
+      domEl.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      domEl.removeEventListener('wheel', onWheel);
+      runtime.dispose();
+      runtimeRef.current = null;
+      benchRef.current = null;
+    };
+  }, []);
+
+  // Sync reactive simulation/material state into 3D scene & refresh dynamic callout subtitle (Rule 7)
+  useEffect(() => {
+    const bench = benchRef.current;
+    const runtime = runtimeRef.current;
+    if (!bench || !runtime) return;
+
+    const shadowsDirty = bench.syncStateToScene({
+      material,
+      bvhNodes,
+      bvhMaxDepth,
+      showBvh,
+      showRays,
+      bvhHeatmap,
+      wipeEnabled,
+      wipeX,
+      lightingMode,
+      selectedSpecimen,
+    });
+
+    const activeId = hoveredSpecimen ?? selectedSpecimen;
+    const anchor = bench.calloutAnchors.find((a) => a.id === activeId) ?? bench.calloutAnchors[0];
+    if (anchor) {
+      setCalloutMeta({
+        title: anchor.title,
+        subtitle: anchor.subtitle,
+        badge: anchor.badge,
+      });
+    }
+
+    if (shadowsDirty) {
+      runtime.invalidateShadows();
+    }
+    runtime.renderSingleFrame(0.016);
+  }, [
+    material,
+    bvhNodes,
+    bvhMaxDepth,
+    showBvh,
+    showRays,
+    bvhHeatmap,
+    wipeEnabled,
+    wipeX,
+    lightingMode,
+    selectedSpecimen,
+    hoveredSpecimen,
+  ]);
+
+  // Sync paused state
+  useEffect(() => {
+    runtimeRef.current?.setPaused(paused);
+    const el = fpsPillRef.current;
+    if (el && paused) {
+      el.textContent = dict.pausedGpu;
+    }
+  }, [paused, dict.pausedGpu]);
+
+  // Draggable Wipe Bar handle pointer drag
+  const handleWipePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const shell = shellRef.current;
+    if (!shell) return;
+    const updateFromClientX = (clientX: number) => {
+      const rect = shell.getBoundingClientRect();
+      const next = Math.max(0.12, Math.min(0.88, (clientX - rect.left) / Math.max(rect.width, 1)));
+      onChangeWipeX(Number(next.toFixed(3)));
+    };
+    updateFromClientX(e.clientX);
+    const onMove = (ev: PointerEvent) => updateFromClientX(ev.clientX);
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  if (webglFailed) {
+    return (
+      <div className="stage-fallback">
+        <div className="stage-fallback-banner">{dict.fallbackBanner}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div ref={shellRef} className="three-stage-shell" data-testid="optical-stage-shell">
+      <div ref={mountRef} className="three-stage-canvas" aria-label={dict.viewportTitle} />
+
+      {/* Top-Left Camera & Lighting Rig Bar */}
+      <div className="stage-hud-top-left">
+        <div className="hud-btn-group" role="group" aria-label={dict.cameraLabel}>
+          {(
+            [
+              { id: 'bench', label: dict.cameraPresets.bench },
+              { id: 'prism', label: dict.cameraPresets.prism },
+              { id: 'bvh', label: dict.cameraPresets.bvh },
+              { id: 'top', label: dict.cameraPresets.top },
+            ] as const
+          ).map((cam) => (
+            <button
+              key={cam.id}
+              type="button"
+              data-testid={`cam-${cam.id}`}
+              className={`hud-btn ${cameraPreset === cam.id ? 'hud-btn-active' : ''}`}
+              onClick={() => onChangeCameraPreset(cam.id)}
+            >
+              {cam.label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          data-testid="toggle-lighting"
+          className={`hud-btn hud-btn-lighting ${lightingMode === 'obsidian' ? 'hud-btn-cyan' : 'hud-btn-amber'}`}
+          onClick={onToggleLightingMode}
+        >
+          {lightingMode === 'atelier' ? dict.lightingAtelier : dict.lightingObsidian}
+        </button>
+      </div>
+
+      {/* Top-Right Telemetry, Zoom (+ / -) & Overlay Quick Toggles */}
+      <div className="stage-hud-top-right">
+        <div className="hud-btn-group" role="group" aria-label={dict.zoomLabel}>
+          <button
+            type="button"
+            className="hud-btn hud-btn-icon"
+            onClick={() => handleZoomStep(-0.85)}
+            aria-label={dict.zoomIn}
+            title="Ctrl+Scroll"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            className="hud-btn hud-btn-icon"
+            onClick={() => handleZoomStep(0.85)}
+            aria-label={dict.zoomOut}
+            title="Ctrl+Scroll"
+          >
+            -
+          </button>
+          <button
+            type="button"
+            className="hud-btn"
+            onClick={onResetCamera}
+            title="R"
+          >
+            {dict.btnResetCam}
+          </button>
+          <button
+            type="button"
+            className={`hud-btn ${paused ? 'hud-btn-active' : ''}`}
+            onClick={onTogglePause}
+            aria-pressed={paused}
+            title="Space"
+          >
+            {paused ? dict.btnPlay : dict.btnPause}
+          </button>
+        </div>
+
+        <span
+          ref={fpsPillRef}
+          className="stage-fps-pill"
+          data-testid="stage-fps-pill"
+          aria-live="off"
+        >
+          60 FPS · 1.8ms | GPU
+        </span>
+      </div>
+
+      {/* Draggable Single-Pass Zero-FBO Wipe Handle */}
+      {wipeEnabled && (
+        <>
+          <div
+            className="wipe-divider-handle"
+            style={{ left: `${(wipeX * 100).toFixed(2)}%` }}
+            onPointerDown={handleWipePointerDown}
+            role="slider"
+            aria-label={dict.wipeLabel}
+            aria-valuemin={12}
+            aria-valuemax={88}
+            aria-valuenow={Math.round(wipeX * 100)}
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowLeft') onChangeWipeX(Math.max(0.12, wipeX - 0.05));
+              if (e.key === 'ArrowRight') onChangeWipeX(Math.min(0.88, wipeX + 0.05));
+            }}
+          >
+            <span className="wipe-knob" aria-hidden="true">
+              {'<>'}
+            </span>
+          </div>
+          <div className="wipe-side-badges" aria-hidden="true">
+            <span className="wipe-badge wipe-badge-left">{dict.wipeLeft}</span>
+            <span className="wipe-badge wipe-badge-right">{dict.wipeRight}</span>
+          </div>
+        </>
+      )}
+
+      {/* Dynamic 3D Hover/Selected Specimen Callout Pin (positioned via ref, 0 rAF setState!) */}
+      <span ref={calloutDotRef} className="callout-anchor-dot" aria-hidden="true" />
+      <div ref={calloutCardRef} className="callout-pin-card" data-testid="specimen-callout">
+        {calloutMeta && (
+          <>
+            <div className="callout-pin-head">
+              <strong>{calloutMeta.title}</strong>
+              <span className="callout-badge">{calloutMeta.badge}</span>
+            </div>
+            <span className="callout-pin-sub">{calloutMeta.subtitle}</span>
+          </>
+        )}
+      </div>
+
+      {/* Bottom HUD Strip: Live Mode Status + Overlay Toggles + Pixel BRDF Probe */}
+      <div className="stage-hud-bottom">
+        <div className="hud-overlay-toggles">
+          <button
+            type="button"
+            data-testid="toggle-wipe"
+            className={`hud-chip-btn ${wipeEnabled ? 'hud-chip-amber' : ''}`}
+            onClick={onToggleWipe}
+            aria-pressed={wipeEnabled}
+          >
+            {dict.toggleWipe}
+          </button>
+          <button
+            type="button"
+            data-testid="toggle-bvh"
+            className={`hud-chip-btn ${showBvh ? 'hud-chip-cyan' : ''}`}
+            onClick={onToggleBvh}
+            aria-pressed={showBvh}
+          >
+            {dict.showBvh}
+          </button>
+          <button
+            type="button"
+            data-testid="toggle-heatmap"
+            className={`hud-chip-btn ${bvhHeatmap ? 'hud-chip-violet' : ''}`}
+            onClick={onToggleHeatmap}
+            aria-pressed={bvhHeatmap}
+          >
+            {dict.toggleHeatmap}
+          </button>
+          <button
+            type="button"
+            data-testid="toggle-rays"
+            className={`hud-chip-btn ${showRays ? 'hud-chip-amber' : ''}`}
+            onClick={onToggleRays}
+            aria-pressed={showRays}
+          >
+            {dict.showRays}
+          </button>
+        </div>
+
+        <div className="hud-status-right">
+          {probeReading ? (
+            <span className="hud-chip hud-probe-chip" data-testid="brdf-probe-pill">
+              {`PROBE ${probeReading.specimenName.split(' ')[0]} | D=${probeReading.dGgx.toFixed(2)} G=${probeReading.gSmith.toFixed(2)} F=${(probeReading.fresnel * 100).toFixed(1)}%`}
+            </span>
+          ) : (
+            <span className="hud-chip hud-mono" data-testid="stage-status-pill">
+              {`${lightingMode.toUpperCase()} · ${cameraPreset.toUpperCase()} · ${wipeEnabled ? `WIPE ${Math.round(wipeX * 100)}%` : bvhHeatmap ? 'BVH HEAT' : 'FULL MIS'} · ${dict.zoomHint}`}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default OpticalStudioStage;

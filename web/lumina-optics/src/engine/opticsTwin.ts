@@ -1035,7 +1035,209 @@ export function evaluateMonteCarloConvergence(input: MonteCarloInput): MonteCarl
 }
 
 // ---------------------------------------------------------------------------
-// 5. Calibrated Studio Material Presets for 3D Stage & Shader Export
+// 5. Beer-Lambert Spectral Absorption & Kulla-Conty Multi-Scatter GGX
+// ---------------------------------------------------------------------------
+
+export interface AbsorptionProfile {
+  readonly label: string;
+  readonly baseM: number;
+  readonly uvAmp: number;
+  readonly uvDecay: number;
+  readonly irAmp: number;
+  readonly irDecay: number;
+  readonly bandAmp: number;
+  readonly bandCenter: number;
+  readonly bandWidth: number;
+}
+
+export const ABSORPTION_PROFILES: Record<OpticalMaterialId, AbsorptionProfile> = {
+  crown_glass: {
+    label: "BK7 Borosilicate Crown Glass",
+    baseM: 0.85,
+    uvAmp: 4.2,
+    uvDecay: 28.0,
+    irAmp: 1.6,
+    irDecay: 42.0,
+    bandAmp: 0.35,
+    bandCenter: 665.0,
+    bandWidth: 32.0,
+  },
+  flint_glass: {
+    label: "SF11 Dense Optical Flint",
+    baseM: 2.1,
+    uvAmp: 18.5,
+    uvDecay: 24.0,
+    irAmp: 1.8,
+    irDecay: 45.0,
+    bandAmp: 1.2,
+    bandCenter: 420.0,
+    bandWidth: 24.0,
+  },
+  sapphire: {
+    label: "Optical Sapphire (Al2O3)",
+    baseM: 1.25,
+    uvAmp: 3.4,
+    uvDecay: 30.0,
+    irAmp: 1.1,
+    irDecay: 40.0,
+    bandAmp: 2.6,
+    bandCenter: 585.0,
+    bandWidth: 38.0,
+  },
+  diamond: {
+    label: "Cubic Diamond (C)",
+    baseM: 0.6,
+    uvAmp: 6.5,
+    uvDecay: 22.0,
+    irAmp: 0.9,
+    irDecay: 38.0,
+    bandAmp: 0.4,
+    bandCenter: 440.0,
+    bandWidth: 25.0,
+  },
+  fused_silica: {
+    label: "Fused Silica (SiO2)",
+    baseM: 0.32,
+    uvAmp: 1.1,
+    uvDecay: 20.0,
+    irAmp: 0.75,
+    irDecay: 44.0,
+    bandAmp: 0.1,
+    bandCenter: 620.0,
+    bandWidth: 40.0,
+  },
+  custom: {
+    label: "Custom Cauchy Dielectric",
+    baseM: 1.8,
+    uvAmp: 6.0,
+    uvDecay: 26.0,
+    irAmp: 1.5,
+    irDecay: 42.0,
+    bandAmp: 1.5,
+    bandCenter: 520.0,
+    bandWidth: 35.0,
+  },
+};
+
+export interface AbsorptionInput {
+  material: OpticalMaterialId;
+  pathLengthMm: number;
+  samples?: number;
+  sigmaScale?: number;
+}
+
+export interface AbsorptionSample {
+  wavelengthNm: number;
+  sigmaAPerM: number;
+  transmittance: number;
+  opticalDensity: number;
+  hexColor: string;
+}
+
+export interface AbsorptionResult {
+  material: OpticalMaterialId;
+  materialLabel: string;
+  pathLengthMm: number;
+  sigmaScale: number;
+  rgbTransmittance: [number, number, number];
+  meanTransmittance: number;
+  transmittance550nm: number;
+  opticalDensity550nm: number;
+  samples: AbsorptionSample[];
+}
+
+export function beerLambertTransmittance(sigmaAPerM: number, pathLengthM: number): number {
+  const sigma = Math.max(0.0, sigmaAPerM);
+  const dist = Math.max(0.0, pathLengthM);
+  return Math.exp(-sigma * dist);
+}
+
+export function beerLambertOpticalDensity(transmittance: number): number {
+  return -Math.log10(Math.max(transmittance, 1e-12));
+}
+
+export function beerLambertRgb(
+  sigmaRgb: [number, number, number],
+  pathLengthM: number,
+): [number, number, number] {
+  return [
+    beerLambertTransmittance(sigmaRgb[0], pathLengthM),
+    beerLambertTransmittance(sigmaRgb[1], pathLengthM),
+    beerLambertTransmittance(sigmaRgb[2], pathLengthM),
+  ];
+}
+
+export function spectralAbsorptionCoeff(
+  material: OpticalMaterialId,
+  wavelengthNm: number,
+  sigmaScale = 1.0,
+): number {
+  const prof = ABSORPTION_PROFILES[material] ?? ABSORPTION_PROFILES.custom;
+  const wl = clamp(wavelengthNm, 380.0, 750.0);
+  const uv = prof.uvAmp * Math.exp(-Math.max(0.0, wl - 380.0) / prof.uvDecay);
+  const ir = prof.irAmp * Math.exp(-Math.max(0.0, 740.0 - wl) / prof.irDecay);
+  const z = (wl - prof.bandCenter) / Math.max(prof.bandWidth, 1.0);
+  const band = prof.bandAmp * Math.exp(-0.5 * z * z);
+  return Math.max(0.0, (prof.baseM + uv + ir + band) * Math.max(0.1, sigmaScale));
+}
+
+export function evaluateAbsorptionSpectrum(input: AbsorptionInput): AbsorptionResult {
+  const prof = ABSORPTION_PROFILES[input.material] ?? ABSORPTION_PROFILES.custom;
+  const pathLengthMm = Math.max(0.0, input.pathLengthMm);
+  const pathM = pathLengthMm / 1000.0;
+  const scale = clamp(input.sigmaScale ?? 1.0, 0.1, 20.0);
+  const nSamples = Math.max(7, Math.min(121, Math.round(input.samples ?? 31)));
+
+  const minNm = 400.0;
+  const maxNm = 700.0;
+  const step = (maxNm - minNm) / (nSamples - 1);
+
+  const samples: AbsorptionSample[] = [];
+  let tSum = 0.0;
+  for (let idx = 0; idx < nSamples; idx++) {
+    const wl = minNm + idx * step;
+    const sigmaA = spectralAbsorptionCoeff(input.material, wl, scale);
+    const trans = beerLambertTransmittance(sigmaA, pathM);
+    const od = beerLambertOpticalDensity(trans);
+    tSum += trans;
+    samples.push({
+      wavelengthNm: roundTo(wl, 2),
+      sigmaAPerM: roundTo(sigmaA, 5),
+      transmittance: roundTo(trans, 6),
+      opticalDensity: roundTo(od, 6),
+      hexColor: wavelengthToHex(wl),
+    });
+  }
+
+  const sigmaR = spectralAbsorptionCoeff(input.material, 650.0, scale);
+  const sigmaG = spectralAbsorptionCoeff(input.material, 550.0, scale);
+  const sigmaB = spectralAbsorptionCoeff(input.material, 450.0, scale);
+  const rgbT = beerLambertRgb([sigmaR, sigmaG, sigmaB], pathM);
+  const t550 = rgbT[1];
+  const od550 = beerLambertOpticalDensity(t550);
+
+  return {
+    material: input.material,
+    materialLabel: prof.label,
+    pathLengthMm: roundTo(pathLengthMm, 3),
+    sigmaScale: roundTo(scale, 3),
+    rgbTransmittance: [roundTo(rgbT[0], 6), roundTo(rgbT[1], 6), roundTo(rgbT[2], 6)],
+    meanTransmittance: roundTo(tSum / nSamples, 6),
+    transmittance550nm: roundTo(t550, 6),
+    opticalDensity550nm: roundTo(od550, 6),
+    samples,
+  };
+}
+
+export function ggxMultiscatterCompensation(roughness: number, f0: number): number {
+  const r = clamp(roughness, 0.02, 1.0);
+  const f = clamp(f0, 0.0, 1.0);
+  const eAvg = clamp(1.0 - 0.31 * r * r * (1.0 - 0.25 * r), 0.55, 1.0);
+  return 1.0 + f * (1.0 / eAvg - 1.0);
+}
+
+// ---------------------------------------------------------------------------
+// 6. Calibrated Studio Material Presets for 3D Stage & Shader Export
 // ---------------------------------------------------------------------------
 
 export interface PbrMaterialState {
@@ -1050,6 +1252,7 @@ export interface PbrMaterialState {
   incidentDeg: number;
   opticalMaterial: Exclude<OpticalMaterialId, "custom">;
   prismApexDeg: number;
+  pathLengthMm?: number;
 }
 
 export interface MaterialPreset {

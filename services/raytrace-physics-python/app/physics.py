@@ -10,6 +10,9 @@ import math
 from dataclasses import dataclass
 
 from app.models import (
+    AbsorptionRequest,
+    AbsorptionResponse,
+    AbsorptionSample,
     BrdfSamplePoint,
     BrdfSliceRequest,
     BrdfSliceResponse,
@@ -852,3 +855,135 @@ def evaluate_montecarlo_convergence(req: MonteCarloRequest) -> MonteCarloRespons
         empirical_slope_mis=round(slope, 4),
         points=points,
     )
+
+
+# ---------------------------------------------------------------------------
+# 5. Beer-Lambert Spectral Absorption & Kulla-Conty Multi-Scatter GGX
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class AbsorptionProfile:
+    label: str
+    base_m: float
+    uv_amp: float
+    uv_decay: float
+    ir_amp: float
+    ir_decay: float
+    band_amp: float
+    band_center: float
+    band_width: float
+
+
+ABSORPTION_PROFILES: dict[str, AbsorptionProfile] = {
+    "crown_glass": AbsorptionProfile(
+        "BK7 Borosilicate Crown Glass", 0.85, 4.2, 28.0, 1.6, 42.0, 0.35, 665.0, 32.0
+    ),
+    "flint_glass": AbsorptionProfile(
+        "SF11 Dense Optical Flint", 2.1, 18.5, 24.0, 1.8, 45.0, 1.2, 420.0, 24.0
+    ),
+    "sapphire": AbsorptionProfile(
+        "Optical Sapphire (Al2O3)", 1.25, 3.4, 30.0, 1.1, 40.0, 2.6, 585.0, 38.0
+    ),
+    "diamond": AbsorptionProfile(
+        "Cubic Diamond (C)", 0.60, 6.5, 22.0, 0.9, 38.0, 0.4, 440.0, 25.0
+    ),
+    "fused_silica": AbsorptionProfile(
+        "Fused Silica (SiO2)", 0.32, 1.1, 20.0, 0.75, 44.0, 0.1, 620.0, 40.0
+    ),
+    "custom": AbsorptionProfile(
+        "Custom Cauchy Dielectric", 1.8, 6.0, 26.0, 1.5, 42.0, 1.5, 520.0, 35.0
+    ),
+}
+
+
+def beer_lambert_transmittance(sigma_a_per_m: float, path_length_m: float) -> float:
+    """Beer-Lambert exponential spectral transmittance T = exp(-sigma_a * d)."""
+    sigma = max(0.0, sigma_a_per_m)
+    dist = max(0.0, path_length_m)
+    return math.exp(-sigma * dist)
+
+
+def beer_lambert_optical_density(transmittance: float) -> float:
+    """Optical density OD = -log10(T)."""
+    return -math.log10(max(transmittance, 1e-12))
+
+
+def beer_lambert_rgb(
+    sigma_rgb: tuple[float, float, float], path_length_m: float
+) -> list[float]:
+    """Evaluate RGB Beer-Lambert transmittance vector for volumetric glass attenuation."""
+    return [
+        beer_lambert_transmittance(sigma_rgb[0], path_length_m),
+        beer_lambert_transmittance(sigma_rgb[1], path_length_m),
+        beer_lambert_transmittance(sigma_rgb[2], path_length_m),
+    ]
+
+
+def spectral_absorption_coeff(
+    material: str, wavelength_nm: float, sigma_scale: float = 1.0
+) -> float:
+    """Evaluate calibrated optical medium absorption coefficient sigma_a(lambda) in m^-1."""
+    prof = ABSORPTION_PROFILES.get(material, ABSORPTION_PROFILES["custom"])
+    wl = clamp(wavelength_nm, 380.0, 750.0)
+    uv = prof.uv_amp * math.exp(-max(0.0, wl - 380.0) / prof.uv_decay)
+    ir = prof.ir_amp * math.exp(-max(0.0, 740.0 - wl) / prof.ir_decay)
+    z = (wl - prof.band_center) / max(prof.band_width, 1.0)
+    band = prof.band_amp * math.exp(-0.5 * z * z)
+    return max(0.0, (prof.base_m + uv + ir + band) * max(0.1, sigma_scale))
+
+
+def evaluate_absorption_spectrum(req: AbsorptionRequest) -> AbsorptionResponse:
+    """Evaluate Beer-Lambert transmittance & optical density across 400nm - 700nm."""
+    prof = ABSORPTION_PROFILES.get(req.material, ABSORPTION_PROFILES["custom"])
+    path_m = max(0.0, req.path_length_mm) / 1000.0
+    scale = clamp(req.sigma_scale, 0.1, 20.0)
+    n_samples = max(7, min(121, int(req.samples)))
+
+    min_nm = 400.0
+    max_nm = 700.0
+    step = (max_nm - min_nm) / (n_samples - 1)
+
+    rows: list[AbsorptionSample] = []
+    t_sum = 0.0
+    for idx in range(n_samples):
+        wl = min_nm + idx * step
+        sigma_a = spectral_absorption_coeff(req.material, wl, scale)
+        trans = beer_lambert_transmittance(sigma_a, path_m)
+        od = beer_lambert_optical_density(trans)
+        t_sum += trans
+        rows.append(
+            AbsorptionSample(
+                wavelength_nm=round(wl, 2),
+                sigma_a_per_m=round(sigma_a, 5),
+                transmittance=round(trans, 6),
+                optical_density=round(od, 6),
+                hex_color=wavelength_to_hex(wl),
+            )
+        )
+
+    sigma_r = spectral_absorption_coeff(req.material, 650.0, scale)
+    sigma_g = spectral_absorption_coeff(req.material, 550.0, scale)
+    sigma_b = spectral_absorption_coeff(req.material, 450.0, scale)
+    rgb_t = beer_lambert_rgb((sigma_r, sigma_g, sigma_b), path_m)
+    t_550 = rgb_t[1]
+    od_550 = beer_lambert_optical_density(t_550)
+
+    return AbsorptionResponse(
+        material=req.material,
+        material_label=prof.label,
+        path_length_mm=round(req.path_length_mm, 3),
+        sigma_scale=round(scale, 3),
+        rgb_transmittance=[round(v, 6) for v in rgb_t],
+        mean_transmittance=round(t_sum / n_samples, 6),
+        transmittance_550nm=round(t_550, 6),
+        optical_density_550nm=round(od_550, 6),
+        samples=rows,
+    )
+
+
+def ggx_multiscatter_compensation(roughness: float, f0: float) -> float:
+    """Kulla-Conty energy compensation multiplier for multi-bounce GGX microfacets."""
+    r = clamp(roughness, 0.02, 1.0)
+    f = clamp(f0, 0.0, 1.0)
+    e_avg = clamp(1.0 - 0.31 * r * r * (1.0 - 0.25 * r), 0.55, 1.0)
+    return 1.0 + f * ((1.0 / e_avg) - 1.0)
