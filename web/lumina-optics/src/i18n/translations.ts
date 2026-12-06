@@ -79,6 +79,24 @@ export interface Dictionary {
     btnPlay: string;
     btnResetCam: string;
     pausedGpu: string;
+    livingLab: {
+      barLabel: string;
+      badge: string;
+      autoOn: string;
+      autoOff: string;
+      phases: {
+        laser_align: string;
+        prism_split: string;
+        caustic_focus: string;
+        spectral_lock: string;
+      };
+      cues: {
+        laser_align: string;
+        prism_split: string;
+        caustic_focus: string;
+        spectral_lock: string;
+      };
+    };
   };
   brdf: {
     ggxTitle: string;
@@ -287,6 +305,24 @@ export const TRANSLATIONS: Record<Locale, Dictionary> = {
       btnPlay: "Play",
       btnResetCam: "Reset",
       pausedGpu: "PAUSED | 0 GPU",
+      livingLab: {
+        barLabel: "Optical Bench Living Experiment Director",
+        badge: "LIVE LAB",
+        autoOn: "Auto: On",
+        autoOff: "Auto: Off",
+        phases: {
+          laser_align: "Laser Align",
+          prism_split: "Prism Split",
+          caustic_focus: "Caustic Focus",
+          spectral_lock: "Spectral Lock",
+        },
+        cues: {
+          laser_align: "MICROMETER ZERO",
+          prism_split: "5-BAND RAINBOW",
+          caustic_focus: "REFRACTIVE FOCUS",
+          spectral_lock: "COHERENCE LOCKED",
+        },
+      },
     },
     brdf: {
       ggxTitle: "Cook-Torrance GGX Microfacet BRDF",
@@ -497,6 +533,24 @@ export const TRANSLATIONS: Record<Locale, Dictionary> = {
       btnPlay: "Chạy",
       btnResetCam: "Đặt Lại",
       pausedGpu: "TẠM DỪNG | 0 GPU",
+      livingLab: {
+        barLabel: "Điều Khiển Thí Nghiệm Quang Học Sống",
+        badge: "LAB SỐNG",
+        autoOn: "Tự Động: Bật",
+        autoOff: "Tự Động: Tắt",
+        phases: {
+          laser_align: "Căn Chỉnh Tia Laser",
+          prism_split: "Tán Sắc Quang Phổ",
+          caustic_focus: "Hội Tụ Tụ Quang PBR",
+          spectral_lock: "Chốt Chuẩn Quang Học",
+        },
+        cues: {
+          laser_align: "CHỈNH VI CẤP",
+          prism_split: "PHỔ 5 DẢI MÀU",
+          caustic_focus: "TỤ QUANG KHÚC XẠ",
+          spectral_lock: "KHÓA ĐỒNG BỘ",
+        },
+      },
     },
     brdf: {
       ggxTitle: "Phân Tích BRDF Vi Mặt Cook-Torrance GGX",

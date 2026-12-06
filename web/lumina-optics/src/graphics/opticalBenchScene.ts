@@ -31,6 +31,8 @@ import {
 } from './opticalShaders';
 import type { CalloutAnchor } from './spatialToolsOverlay';
 import type { RenderTier } from './studioStageRuntime';
+import { LivingOpticsWorld } from './livingOpticsActors';
+import type { OpticsActivityPhaseId } from '../engines/opticsActivityDirector';
 
 export type OpticalCameraPreset = 'bench' | 'prism' | 'bvh' | 'top';
 export type LightingRigMode = 'atelier' | 'obsidian';
@@ -70,7 +72,7 @@ export interface CameraTargetSpec {
 }
 
 export const OPTICAL_CAMERA_PRESETS: Record<OpticalCameraPreset, CameraTargetSpec> = {
-  bench: { theta: 0.24, phi: 1.12, radius: 6.15, lookAt: [-0.08, 0.72, -0.04] },
+  bench: { theta: 0.22, phi: 1.13, radius: 6.85, lookAt: [-0.14, 0.72, -0.14] },
   prism: { theta: -0.06, phi: 1.24, radius: 3.65, lookAt: [0.12, 0.86, 0.48] },
   bvh: { theta: 0.64, phi: 0.94, radius: 7.45, lookAt: [-0.12, 0.78, -0.08] },
   top: { theta: 0.02, phi: 0.28, radius: 6.95, lookAt: [-0.08, 0.52, -0.05] },
@@ -382,6 +384,10 @@ export class ZeissOpticalBenchScene {
   private readonly beamsMesh: THREE.Mesh;
   private readonly bvhLines: THREE.LineSegments;
   private readonly selectionRing: THREE.Mesh;
+  private readonly selectionRingMat: THREE.MeshBasicMaterial;
+  private readonly livingWorld: LivingOpticsWorld;
+  private readonly selColorAmber = new THREE.Color('#f5a623');
+  private readonly selColorEmerald = new THREE.Color('#34d399');
 
   private lastApexDeg = -1;
   private lastBeamSignature = '';
@@ -813,15 +819,27 @@ export class ZeissOpticalBenchScene {
     // Subtle glowing selection reticle ring flush on bench under selected specimen
     const selGeo = new THREE.RingGeometry(0.68, 0.74, 48);
     selGeo.rotateX(-Math.PI / 2);
-    const selMat = new THREE.MeshBasicMaterial({
+    this.selectionRingMat = new THREE.MeshBasicMaterial({
       color: '#f5a623',
       transparent: true,
       opacity: 0.85,
       side: THREE.DoubleSide,
     });
-    this.selectionRing = new THREE.Mesh(selGeo, selMat);
+    this.selectionRing = new THREE.Mesh(selGeo, this.selectionRingMat);
     this.selectionRing.position.set(PRISM_CENTER.x, 0.018, PRISM_CENTER.z);
     this.scene.add(this.selectionRing);
+
+    // 12. Wave 18 Living World & Interactive Photonics Actors (ZERO PointLights!)
+    this.livingWorld = new LivingOpticsWorld({
+      obsidianMat,
+      brassMat,
+      titaniumMat,
+    });
+    this.scene.add(this.livingWorld.root);
+  }
+
+  public setActivityPhase(phaseId: OpticsActivityPhaseId, snapImmediately = false): void {
+    this.livingWorld.setPhase(phaseId, snapImmediately);
   }
 
   public setResolution(width: number, height: number, dpr: number): void {
@@ -1051,6 +1069,15 @@ export class ZeissOpticalBenchScene {
     // Subtle continuous optical bench turntable rotation on Gold Knot & shader wavefronts
     this.goldKnotMesh.rotation.y += dt * 0.24;
     this.titaniumRingMesh.rotation.y = 0.35 + Math.sin(elapsedSec * 0.45) * 0.14;
+
+    this.livingWorld.update(dt, elapsedSec);
+
+    const causticBoost = this.livingWorld.getCausticBoostFactor();
+    this.causticFloorMat.uniforms.uIntensity.value = 0.95 * causticBoost;
+    this.causticTargetMat.uniforms.uIntensity.value = 1.35 * causticBoost;
+    this.selectionRingMat.color
+      .copy(this.selColorAmber)
+      .lerp(this.selColorEmerald, this.livingWorld.getCoherenceLockFactor());
 
     this.prismMat.uniforms.uTime.value = elapsedSec;
     this.goldKnotMat.uniforms.uTime.value = elapsedSec;

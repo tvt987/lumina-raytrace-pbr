@@ -25,6 +25,7 @@ import type {
 // Rule 5: Keep T=0 chunks <= 5 (index, react, three, graphics-aaa, workbench-deep)
 const OpticalStudioStage = React.lazy(() => import("./graphics/OpticalStudioStage"));
 const DeepWorkbench = React.lazy(() => import("./components/DeepWorkbench"));
+const ProjectDocsDrawer = React.lazy(() => import("./components/ProjectDocsDrawer"));
 
 const CAMERA_PRESET_ORDER: OpticalCameraPreset[] = ["bench", "prism", "bvh", "top"];
 const SPECIMEN_ORDER: SpecimenId[] = ["prism", "gold_knot", "titanium_ring", "colorchecker"];
@@ -294,6 +295,10 @@ export const App: React.FC = () => {
             </div>
 
             <div className="header-utility-actions">
+              <Suspense fallback={null}>
+                <ProjectDocsDrawer locale={locale} />
+              </Suspense>
+
               <button
                 type="button"
                 className={`shortcut-trigger-btn ${showShortcuts ? "shortcut-trigger-active" : ""}`}

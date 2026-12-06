@@ -12,6 +12,15 @@ import {
 } from './opticalBenchScene';
 import { HoverCalloutManager } from './spatialToolsOverlay';
 import { StudioStageRuntime, dampValue, type RenderTier } from './studioStageRuntime';
+import {
+  OPTICS_ACTIVITY_PHASES,
+  createOpticsDirectorState,
+  selectOpticsPhase,
+  stepOpticsDirector,
+  toggleOpticsAutoCycle,
+  type OpticsActivityPhaseId,
+  type OpticsDirectorState,
+} from '../engines/opticsActivityDirector';
 
 export interface OpticalStudioStageProps {
   readonly material: PbrMaterialState;
@@ -84,6 +93,11 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
     subtitle: string;
     badge: string;
   } | null>(null);
+  const [activePhase, setActivePhase] = useState<OpticsActivityPhaseId>('laser_align');
+  const [autoCycle, setAutoCycle] = useState<boolean>(true);
+  const directorRef = useRef<OpticsDirectorState>(createOpticsDirectorState('laser_align', true));
+  const pausedRef = useRef<boolean>(paused);
+  pausedRef.current = paused;
 
   const hoveredRef = useRef<SpecimenId | null>(null);
   const selectedRef = useRef<SpecimenId>(selectedSpecimen);
@@ -135,6 +149,21 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
     if (runtimeRef.current) {
       runtimeRef.current.renderSingleFrame(0.016);
     }
+  }, []);
+
+  const handleSelectActivityPhase = useCallback((phaseId: OpticsActivityPhaseId) => {
+    const next = selectOpticsPhase(directorRef.current, phaseId, false);
+    directorRef.current = next;
+    setActivePhase(next.activePhase);
+    setAutoCycle(next.autoCycle);
+    benchRef.current?.setActivityPhase(phaseId, pausedRef.current);
+    runtimeRef.current?.renderSingleFrame(0.016);
+  }, []);
+
+  const handleToggleAutoCycle = useCallback(() => {
+    const next = toggleOpticsAutoCycle(directorRef.current);
+    directorRef.current = next;
+    setAutoCycle(next.autoCycle);
   }, []);
 
   // Mount persistent WebGL2 StudioStageRuntime ONCE
@@ -286,6 +315,14 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
         orb.lookAt.z + orb.radius * Math.sin(orb.phi) * Math.cos(orb.theta),
       );
       camera.lookAt(orb.lookAt);
+
+      const prevPhase = directorRef.current.activePhase;
+      const nextDirector = stepOpticsDirector(directorRef.current, dt);
+      directorRef.current = nextDirector;
+      if (nextDirector.activePhase !== prevPhase) {
+        bench.setActivityPhase(nextDirector.activePhase, false);
+        setActivePhase(nextDirector.activePhase);
+      }
 
       bench.updateFrame(dt, elapsedSec);
 
@@ -544,57 +581,107 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
         )}
       </div>
 
-      {/* Bottom HUD Strip: Live Mode Status + Overlay Toggles + Pixel BRDF Probe */}
+      {/* Bottom HUD Dock: Compact Optical Bench Living Experiment Bar + Overlay Toggles */}
       <div className="stage-hud-bottom">
-        <div className="hud-overlay-toggles">
+        <div
+          className="living-experiment-bar"
+          role="group"
+          aria-label={dict.livingLab.barLabel}
+          data-testid="living-experiment-bar"
+        >
+          <span className="living-bar-badge">
+            <span
+              className={`living-dot living-dot-${activePhase}`}
+              aria-hidden="true"
+            />
+            <span className="living-bar-label">{dict.livingLab.badge}</span>
+          </span>
+
+          <div className="living-phase-buttons">
+            {OPTICS_ACTIVITY_PHASES.map((phase) => {
+              const isActive = activePhase === phase.id;
+              return (
+                <button
+                  key={phase.id}
+                  type="button"
+                  data-testid={`living-phase-${phase.id}`}
+                  className={`living-phase-btn ${isActive ? `living-phase-active living-accent-${phase.accent}` : ''}`}
+                  aria-pressed={isActive}
+                  onClick={() => handleSelectActivityPhase(phase.id)}
+                >
+                  <span className="living-step-idx">{phase.order}</span>
+                  <span>{dict.livingLab.phases[phase.id]}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <button
             type="button"
-            data-testid="toggle-wipe"
-            className={`hud-chip-btn ${wipeEnabled ? 'hud-chip-amber' : ''}`}
-            onClick={onToggleWipe}
-            aria-pressed={wipeEnabled}
+            data-testid="living-auto-toggle"
+            className={`living-auto-btn ${autoCycle ? 'living-auto-active' : ''}`}
+            aria-pressed={autoCycle}
+            onClick={handleToggleAutoCycle}
           >
-            {dict.toggleWipe}
+            {autoCycle ? dict.livingLab.autoOn : dict.livingLab.autoOff}
           </button>
-          <button
-            type="button"
-            data-testid="toggle-bvh"
-            className={`hud-chip-btn ${showBvh ? 'hud-chip-cyan' : ''}`}
-            onClick={onToggleBvh}
-            aria-pressed={showBvh}
-          >
-            {dict.showBvh}
-          </button>
-          <button
-            type="button"
-            data-testid="toggle-heatmap"
-            className={`hud-chip-btn ${bvhHeatmap ? 'hud-chip-violet' : ''}`}
-            onClick={onToggleHeatmap}
-            aria-pressed={bvhHeatmap}
-          >
-            {dict.toggleHeatmap}
-          </button>
-          <button
-            type="button"
-            data-testid="toggle-rays"
-            className={`hud-chip-btn ${showRays ? 'hud-chip-amber' : ''}`}
-            onClick={onToggleRays}
-            aria-pressed={showRays}
-          >
-            {dict.showRays}
-          </button>
+
+          <span className="living-phase-cue" data-testid="living-phase-cue">
+            {dict.livingLab.cues[activePhase]}
+          </span>
         </div>
 
-        <div className="hud-status-right">
-          {probeReading ? (
-            <span className="hud-chip hud-probe-chip" data-testid="brdf-probe-pill">
-              {`PROBE ${probeReading.specimenName.split(' ')[0]} | D=${probeReading.dGgx.toFixed(2)} G=${probeReading.gSmith.toFixed(2)} F=${(probeReading.fresnel * 100).toFixed(1)}%`}
-            </span>
-          ) : (
-            <span className="hud-chip hud-mono" data-testid="stage-status-pill">
-              {`${lightingMode.toUpperCase()} · ${cameraPreset.toUpperCase()} · ${wipeEnabled ? `WIPE ${Math.round(wipeX * 100)}%` : bvhHeatmap ? 'BVH HEAT' : 'FULL MIS'} · ${dict.zoomHint}`}
-            </span>
-          )}
+        <div className="stage-hud-bottom-row">
+          <div className="hud-overlay-toggles">
+            <button
+              type="button"
+              data-testid="toggle-wipe"
+              className={`hud-chip-btn ${wipeEnabled ? 'hud-chip-amber' : ''}`}
+              onClick={onToggleWipe}
+              aria-pressed={wipeEnabled}
+            >
+              {dict.toggleWipe}
+            </button>
+            <button
+              type="button"
+              data-testid="toggle-bvh"
+              className={`hud-chip-btn ${showBvh ? 'hud-chip-cyan' : ''}`}
+              onClick={onToggleBvh}
+              aria-pressed={showBvh}
+            >
+              {dict.showBvh}
+            </button>
+            <button
+              type="button"
+              data-testid="toggle-heatmap"
+              className={`hud-chip-btn ${bvhHeatmap ? 'hud-chip-violet' : ''}`}
+              onClick={onToggleHeatmap}
+              aria-pressed={bvhHeatmap}
+            >
+              {dict.toggleHeatmap}
+            </button>
+            <button
+              type="button"
+              data-testid="toggle-rays"
+              className={`hud-chip-btn ${showRays ? 'hud-chip-amber' : ''}`}
+              onClick={onToggleRays}
+              aria-pressed={showRays}
+            >
+              {dict.showRays}
+            </button>
+          </div>
+
+          <div className="hud-status-right">
+            {probeReading ? (
+              <span className="hud-chip hud-probe-chip" data-testid="brdf-probe-pill">
+                {`PROBE ${probeReading.specimenName.split(' ')[0]} | D=${probeReading.dGgx.toFixed(2)} G=${probeReading.gSmith.toFixed(2)} F=${(probeReading.fresnel * 100).toFixed(1)}%`}
+              </span>
+            ) : (
+              <span className="hud-chip hud-mono" data-testid="stage-status-pill">
+                {`${lightingMode.toUpperCase()} · ${cameraPreset.toUpperCase()} · ${wipeEnabled ? `WIPE ${Math.round(wipeX * 100)}%` : bvhHeatmap ? 'BVH HEAT' : 'FULL MIS'} · ${dict.zoomHint}`}
+              </span>
+            )}
+          </div>
         </div>
       </div>
     </div>
