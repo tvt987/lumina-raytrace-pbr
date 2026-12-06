@@ -84,7 +84,7 @@ export function detectRenderTier(
     rendererString,
     vendorString,
     maxDpr: 2,
-    shadowMapSize: 2048,
+    shadowMapSize: 1024,
     minFrameIntervalMs: 0,
     shadowAutoUpdate: true,
   };
@@ -325,7 +325,7 @@ export class StudioStageRuntime {
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.shadowMap.type =
-      this.activeTier === 'high-gpu' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      this.activeTier === 'high-gpu' ? THREE.PCFSoftShadowMap : THREE.BasicShadowMap;
     this.renderer.shadowMap.autoUpdate = this.activeTier === 'high-gpu';
     this.renderer.shadowMap.needsUpdate = true;
 
@@ -518,14 +518,14 @@ export class StudioStageRuntime {
     const cpuMs = Math.max(0.2, performance.now() - t0);
     this.insertSwiftShaderFence();
 
-    // Skip first 3 shader-compile warmup frames so HUD reports steady-state work ms
-    if (this.frameCounter >= 3) {
-      this.cpuMsEma = this.cpuMsEma * 0.85 + cpuMs * 0.15;
+    // Skip first 4 shader-compile warmup frames so HUD reports steady-state work ms
+    if (this.frameCounter >= 4) {
+      this.cpuMsEma = this.cpuMsEma * 0.8 + cpuMs * 0.2;
       const instantFps =
         this.activeTier === 'balanced-swiftshader'
           ? Math.min(60, 1000 / Math.max(this.cpuMsEma, 16.67))
           : Math.min(60, 1000 / Math.max(rawDtMs > 1 ? rawDtMs : 16.67, 16.67));
-      this.fpsEma = this.fpsEma * 0.85 + instantFps * 0.15;
+      this.fpsEma = this.fpsEma * 0.8 + instantFps * 0.2;
     }
 
     this.frameCounter += 1;

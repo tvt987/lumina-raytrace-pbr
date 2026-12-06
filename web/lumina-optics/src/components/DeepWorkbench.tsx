@@ -37,7 +37,7 @@ export interface DeepWorkbenchProps {
   readonly dict: Dictionary;
 }
 
-export const DeepWorkbench: React.FC<DeepWorkbenchProps> = ({
+export const DeepWorkbench: React.FC<DeepWorkbenchProps> = React.memo(({
   material,
   onChangeMaterial,
   onSelectPreset,
@@ -210,6 +210,8 @@ export const DeepWorkbench: React.FC<DeepWorkbenchProps> = ({
       </section>
     </div>
   );
-};
+});
+
+DeepWorkbench.displayName = "DeepWorkbench";
 
 export default DeepWorkbench;

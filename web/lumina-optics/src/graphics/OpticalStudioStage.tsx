@@ -21,6 +21,61 @@ import {
   type OpticsActivityPhaseId,
   type OpticsDirectorState,
 } from '../engines/opticsActivityDirector';
+import {
+  OPTICS_TOUR_STOPS,
+  createOpticsTourState,
+  evaluateOpticsTourPose,
+  jumpToOpticsTourStop,
+  stepOpticsTour,
+  stopOpticsTour,
+  toggleOpticsTour,
+  type OpticsTourState,
+} from '../engines/opticsCameraTour';
+import type { OpticsAudioFoleyEngine } from '../engines/opticsAudioFoley';
+
+const SoundWaveSvg: React.FC<{ readonly active: boolean }> = ({ active }) => (
+  <svg
+    width={12}
+    height={12}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+    {active ? (
+      <>
+        <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+        <path d="M19 5a10 10 0 0 1 0 14" />
+      </>
+    ) : (
+      <>
+        <line x1="16" y1="9" x2="22" y2="15" />
+        <line x1="22" y1="9" x2="16" y2="15" />
+      </>
+    )}
+  </svg>
+);
+
+const TourOrbitSvg: React.FC = () => (
+  <svg
+    width={12}
+    height={12}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <circle cx="12" cy="12" r="9" />
+    <polygon points="10 8 16 12 10 16 10 8" />
+  </svg>
+);
 
 export interface OpticalStudioStageProps {
   readonly material: PbrMaterialState;
@@ -95,7 +150,19 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
   } | null>(null);
   const [activePhase, setActivePhase] = useState<OpticsActivityPhaseId>('laser_align');
   const [autoCycle, setAutoCycle] = useState<boolean>(true);
+  const [tourActive, setTourActive] = useState<boolean>(false);
+  const [tourStopIndex, setTourStopIndex] = useState<number>(0);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(false);
+
   const directorRef = useRef<OpticsDirectorState>(createOpticsDirectorState('laser_align', true));
+  const tourRef = useRef<OpticsTourState>(createOpticsTourState(false));
+  const audioEngineRef = useRef<OpticsAudioFoleyEngine | null>(null);
+  const audioLoadingRef = useRef<boolean>(false);
+  const lastOpticsRef = useRef({
+    ior: material.ior,
+    roughness: material.roughness,
+    opticalMaterial: material.opticalMaterial,
+  });
   const pausedRef = useRef<boolean>(paused);
   pausedRef.current = paused;
 
@@ -124,8 +191,41 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
     movedPx: 0,
   });
 
-  // Sync camera preset / reset smoothly
+  const cancelTourIfActive = useCallback(() => {
+    if (!tourRef.current.active) return;
+    tourRef.current = stopOpticsTour(tourRef.current);
+    setTourActive(false);
+  }, []);
+
+  const applyTourPose = useCallback((nextTour: OpticsTourState, snapWhenPaused: boolean) => {
+    const pose = evaluateOpticsTourPose(nextTour);
+    const stop = pose.stop;
+    const targetTheta = stop.theta + (pose.stopProgress - 0.5) * stop.orbitDriftRad;
+    orbitRef.current.targetTheta = targetTheta;
+    orbitRef.current.targetPhi = stop.phi;
+    orbitRef.current.targetRadius = stop.radius;
+    orbitRef.current.targetLookAt.set(stop.lookAt[0], stop.lookAt[1], stop.lookAt[2]);
+    if (snapWhenPaused) {
+      orbitRef.current.theta = targetTheta;
+      orbitRef.current.phi = stop.phi;
+      orbitRef.current.radius = stop.radius;
+      orbitRef.current.lookAt.copy(orbitRef.current.targetLookAt);
+    }
+
+    const nextDir = selectOpticsPhase(directorRef.current, stop.linkedPhase, false);
+    directorRef.current = nextDir;
+    setActivePhase(nextDir.activePhase);
+    setAutoCycle(nextDir.autoCycle);
+    benchRef.current?.setActivityPhase(nextDir.activePhase, snapWhenPaused);
+    audioEngineRef.current?.playTourStopCue(pose.stopIndex, lastOpticsRef.current.ior);
+  }, []);
+
+  // Sync camera preset / reset smoothly (cancels guided tour if user switches camera manually)
   useEffect(() => {
+    if (tourRef.current.active) {
+      tourRef.current = stopOpticsTour(tourRef.current);
+      setTourActive(false);
+    }
     const spec = OPTICAL_CAMERA_PRESETS[cameraPreset];
     orbitRef.current.targetTheta = spec.theta;
     orbitRef.current.targetPhi = spec.phi;
@@ -142,6 +242,7 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
   }, [cameraPreset, resetSignal, paused]);
 
   const handleZoomStep = useCallback((delta: number) => {
+    cancelTourIfActive();
     orbitRef.current.targetRadius = Math.max(
       2.6,
       Math.min(10.5, orbitRef.current.targetRadius + delta),
@@ -149,7 +250,7 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
     if (runtimeRef.current) {
       runtimeRef.current.renderSingleFrame(0.016);
     }
-  }, []);
+  }, [cancelTourIfActive]);
 
   const handleSelectActivityPhase = useCallback((phaseId: OpticsActivityPhaseId) => {
     const next = selectOpticsPhase(directorRef.current, phaseId, false);
@@ -157,6 +258,7 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
     setActivePhase(next.activePhase);
     setAutoCycle(next.autoCycle);
     benchRef.current?.setActivityPhase(phaseId, pausedRef.current);
+    audioEngineRef.current?.playCalibrationPing(phaseId, lastOpticsRef.current.ior);
     runtimeRef.current?.renderSingleFrame(0.016);
   }, []);
 
@@ -164,6 +266,58 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
     const next = toggleOpticsAutoCycle(directorRef.current);
     directorRef.current = next;
     setAutoCycle(next.autoCycle);
+  }, []);
+
+  const handleToggleTour = useCallback(() => {
+    const next = toggleOpticsTour(tourRef.current);
+    tourRef.current = next;
+    setTourActive(next.active);
+    setTourStopIndex(next.stopIndex);
+    if (next.active) {
+      applyTourPose(next, pausedRef.current);
+      runtimeRef.current?.renderSingleFrame(0.016);
+    }
+  }, [applyTourPose]);
+
+  const handleJumpTourStop = useCallback(
+    (stopIndex: number) => {
+      const next = jumpToOpticsTourStop(tourRef.current, stopIndex);
+      tourRef.current = next;
+      setTourActive(true);
+      setTourStopIndex(next.stopIndex);
+      applyTourPose(next, pausedRef.current);
+      runtimeRef.current?.renderSingleFrame(0.016);
+    },
+    [applyTourPose],
+  );
+
+  const handleToggleSound = useCallback(() => {
+    if (audioEngineRef.current) {
+      const next = audioEngineRef.current.toggle();
+      setSoundEnabled(next);
+      return;
+    }
+    if (audioLoadingRef.current) return;
+    audioLoadingRef.current = true;
+    void import('../engines/opticsAudioFoley')
+      .then(({ OpticsAudioFoleyEngine }) => {
+        const engine = new OpticsAudioFoleyEngine();
+        engine.attachLifecycleGuards();
+        engine.setSilenced('paused', pausedRef.current);
+        engine.updateOpticsTelemetry({
+          ior: lastOpticsRef.current.ior,
+          roughness: lastOpticsRef.current.roughness,
+        });
+        audioEngineRef.current = engine;
+        const ok = engine.setEnabled(true);
+        setSoundEnabled(ok);
+      })
+      .catch(() => {
+        setSoundEnabled(false);
+      })
+      .finally(() => {
+        audioLoadingRef.current = false;
+      });
   }, []);
 
   // Mount persistent WebGL2 StudioStageRuntime ONCE
@@ -183,7 +337,7 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
         camera,
         hasRaycast: true,
         swiftshaderMinFrameIntervalMs: 145,
-        swiftshaderMaxDpr: 1.0,
+        swiftshaderMaxDpr: 0.85,
         onResize: (w, h, dpr) => {
           benchRef.current?.setResolution(w, h, dpr);
         },
@@ -227,6 +381,10 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
 
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
+      if (tourRef.current.active) {
+        tourRef.current = stopOpticsTour(tourRef.current);
+        setTourActive(false);
+      }
       orbitRef.current.dragging = true;
       orbitRef.current.downX = e.clientX;
       orbitRef.current.downY = e.clientY;
@@ -302,12 +460,34 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
 
     runtime.start((dt, elapsedSec) => {
       const orb = orbitRef.current;
-      orb.theta = dampValue(orb.theta, orb.targetTheta, 8.5, dt);
-      orb.phi = dampValue(orb.phi, orb.targetPhi, 8.5, dt);
-      orb.radius = dampValue(orb.radius, orb.targetRadius, 8.5, dt);
-      orb.lookAt.x = dampValue(orb.lookAt.x, orb.targetLookAt.x, 8.5, dt);
-      orb.lookAt.y = dampValue(orb.lookAt.y, orb.targetLookAt.y, 8.5, dt);
-      orb.lookAt.z = dampValue(orb.lookAt.z, orb.targetLookAt.z, 8.5, dt);
+
+      if (tourRef.current.active) {
+        const stepped = stepOpticsTour(tourRef.current, dt);
+        tourRef.current = stepped.state;
+        const pose = evaluateOpticsTourPose(stepped.state);
+        const stop = pose.stop;
+        orb.targetTheta = stop.theta + (pose.stopProgress - 0.5) * stop.orbitDriftRad;
+        orb.targetPhi = stop.phi;
+        orb.targetRadius = stop.radius;
+        orb.targetLookAt.set(stop.lookAt[0], stop.lookAt[1], stop.lookAt[2]);
+        if (stepped.changedStop) {
+          setTourStopIndex(pose.stopIndex);
+          const nextDir = selectOpticsPhase(directorRef.current, stop.linkedPhase, false);
+          directorRef.current = nextDir;
+          setActivePhase(nextDir.activePhase);
+          setAutoCycle(nextDir.autoCycle);
+          bench.setActivityPhase(nextDir.activePhase, false);
+          audioEngineRef.current?.playTourStopCue(pose.stopIndex, lastOpticsRef.current.ior);
+        }
+      }
+
+      const dampRate = tourRef.current.active ? 6.2 : 8.5;
+      orb.theta = dampValue(orb.theta, orb.targetTheta, dampRate, dt);
+      orb.phi = dampValue(orb.phi, orb.targetPhi, dampRate, dt);
+      orb.radius = dampValue(orb.radius, orb.targetRadius, dampRate, dt);
+      orb.lookAt.x = dampValue(orb.lookAt.x, orb.targetLookAt.x, dampRate, dt);
+      orb.lookAt.y = dampValue(orb.lookAt.y, orb.targetLookAt.y, dampRate, dt);
+      orb.lookAt.z = dampValue(orb.lookAt.z, orb.targetLookAt.z, dampRate, dt);
 
       camera.position.set(
         orb.lookAt.x + orb.radius * Math.sin(orb.phi) * Math.sin(orb.theta),
@@ -322,6 +502,10 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
       if (nextDirector.activePhase !== prevPhase) {
         bench.setActivityPhase(nextDirector.activePhase, false);
         setActivePhase(nextDirector.activePhase);
+        audioEngineRef.current?.playCalibrationPing(
+          nextDirector.activePhase,
+          lastOpticsRef.current.ior,
+        );
       }
 
       bench.updateFrame(dt, elapsedSec);
@@ -361,14 +545,34 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       domEl.removeEventListener('wheel', onWheel);
+      audioEngineRef.current?.dispose();
+      audioEngineRef.current = null;
       runtime.dispose();
       runtimeRef.current = null;
       benchRef.current = null;
     };
   }, []);
 
-  // Sync reactive simulation/material state into 3D scene & refresh dynamic callout subtitle (Rule 7)
+  // Sync reactive simulation/material state into 3D scene & audio foley (Rule 7)
   useEffect(() => {
+    const prevOpticalMaterial = lastOpticsRef.current.opticalMaterial;
+    lastOpticsRef.current = {
+      ior: material.ior,
+      roughness: material.roughness,
+      opticalMaterial: material.opticalMaterial,
+    };
+
+    const audio = audioEngineRef.current;
+    if (audio) {
+      audio.updateOpticsTelemetry({
+        ior: material.ior,
+        roughness: material.roughness,
+      });
+      if (prevOpticalMaterial !== material.opticalMaterial) {
+        audio.playPrismRefractionChime(material.ior, true);
+      }
+    }
+
     const bench = benchRef.current;
     const runtime = runtimeRef.current;
     if (!bench || !runtime) return;
@@ -417,6 +621,7 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
   // Sync paused state
   useEffect(() => {
     runtimeRef.current?.setPaused(paused);
+    audioEngineRef.current?.setSilenced('paused', paused);
     const el = fpsPillRef.current;
     if (el && paused) {
       el.textContent = dict.pausedGpu;
@@ -455,7 +660,7 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
     <div ref={shellRef} className="three-stage-shell" data-testid="optical-stage-shell">
       <div ref={mountRef} className="three-stage-canvas" aria-label={dict.viewportTitle} />
 
-      {/* Top-Left Camera & Lighting Rig Bar */}
+      {/* Top-Left Camera, Lighting Rig, Guided Tour & Procedural Audio Bar */}
       <div className="stage-hud-top-left">
         <div className="hud-btn-group" role="group" aria-label={dict.cameraLabel}>
           {(
@@ -470,8 +675,11 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
               key={cam.id}
               type="button"
               data-testid={`cam-${cam.id}`}
-              className={`hud-btn ${cameraPreset === cam.id ? 'hud-btn-active' : ''}`}
-              onClick={() => onChangeCameraPreset(cam.id)}
+              className={`hud-btn ${!tourActive && cameraPreset === cam.id ? 'hud-btn-active' : ''}`}
+              onClick={() => {
+                cancelTourIfActive();
+                onChangeCameraPreset(cam.id);
+              }}
             >
               {cam.label}
             </button>
@@ -486,6 +694,34 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
         >
           {lightingMode === 'atelier' ? dict.lightingAtelier : dict.lightingObsidian}
         </button>
+
+        <div className="hud-btn-group hud-btn-group-media">
+          <button
+            type="button"
+            data-testid="toggle-tour"
+            className={`hud-btn hud-btn-pill ${tourActive ? 'hud-btn-tour-active' : ''}`}
+            aria-pressed={tourActive}
+            aria-label={dict.tourAria}
+            onClick={handleToggleTour}
+          >
+            <TourOrbitSvg />
+            <span>
+              {tourActive ? `${dict.tourStop} ${tourStopIndex + 1}/4` : dict.tourStart}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="toggle-sound"
+            className={`hud-btn hud-btn-pill ${soundEnabled ? 'hud-btn-sound-on' : ''}`}
+            aria-pressed={soundEnabled}
+            aria-label={dict.soundAria}
+            onClick={handleToggleSound}
+          >
+            <SoundWaveSvg active={soundEnabled} />
+            <span>{soundEnabled ? dict.soundOn : dict.soundOff}</span>
+          </button>
+        </div>
       </div>
 
       {/* Top-Right Telemetry, Zoom (+ / -) & Overlay Quick Toggles */}
@@ -512,7 +748,10 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
           <button
             type="button"
             className="hud-btn"
-            onClick={onResetCamera}
+            onClick={() => {
+              cancelTourIfActive();
+              onResetCamera();
+            }}
             title="R"
           >
             {dict.btnResetCam}
@@ -581,8 +820,39 @@ export const OpticalStudioStage: React.FC<OpticalStudioStageProps> = ({
         )}
       </div>
 
-      {/* Bottom HUD Dock: Compact Optical Bench Living Experiment Bar + Overlay Toggles */}
+      {/* Bottom HUD Dock: Guided Tour Strip (when active) + Living Experiment Bar + Overlay Toggles */}
       <div className="stage-hud-bottom">
+        {tourActive && (
+          <div
+            className="tour-caption-bar"
+            role="status"
+            aria-live="polite"
+            data-testid="tour-caption-bar"
+          >
+            <span className="tour-caption-badge">
+              {`${dict.tourBadge} ${tourStopIndex + 1}/${OPTICS_TOUR_STOPS.length}`}
+            </span>
+            <span className="tour-caption-title">
+              {dict.tourStops[OPTICS_TOUR_STOPS[tourStopIndex]?.id ?? 'prism_caustic']}
+            </span>
+            <div className="tour-stop-dots" role="group" aria-label={dict.tourAria}>
+              {OPTICS_TOUR_STOPS.map((stop, idx) => (
+                <button
+                  key={stop.id}
+                  type="button"
+                  data-testid={`tour-stop-${idx}`}
+                  className={`tour-stop-dot ${tourStopIndex === idx ? 'tour-stop-dot-active' : ''}`}
+                  aria-pressed={tourStopIndex === idx}
+                  title={dict.tourStops[stop.id]}
+                  onClick={() => handleJumpTourStop(idx)}
+                >
+                  {stop.order}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div
           className="living-experiment-bar"
           role="group"

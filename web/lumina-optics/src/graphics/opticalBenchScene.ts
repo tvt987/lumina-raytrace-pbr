@@ -388,6 +388,8 @@ export class ZeissOpticalBenchScene {
   private readonly livingWorld: LivingOpticsWorld;
   private readonly selColorAmber = new THREE.Color('#f5a623');
   private readonly selColorEmerald = new THREE.Color('#34d399');
+  private readonly bgColorAtelier = new THREE.Color('#14161e');
+  private readonly bgColorObsidian = new THREE.Color('#060912');
 
   private lastApexDeg = -1;
   private lastBeamSignature = '';
@@ -413,7 +415,7 @@ export class ZeissOpticalBenchScene {
     this.keyLight = new THREE.DirectionalLight('#fff2de', 2.85);
     this.keyLight.position.set(-4.2, 6.4, 3.8);
     this.keyLight.castShadow = true;
-    const shadowRes = tier === 'high-gpu' ? 2048 : 512;
+    const shadowRes = tier === 'high-gpu' ? 1024 : 512;
     this.keyLight.shadow.mapSize.set(shadowRes, shadowRes);
     this.keyLight.shadow.camera.near = 1.0;
     this.keyLight.shadow.camera.far = 16.0;
@@ -432,8 +434,9 @@ export class ZeissOpticalBenchScene {
     this.scene.add(this.hemiLight);
 
     // Procedural PBR Texture Foundry (26 unique DataTextures + 1 PMREM = 27 PBR textures!)
+    const isHighGpu = tier === 'high-gpu';
     const breadboardPbr = createOpticalBreadboardPbr({
-      size: 512,
+      size: isHighGpu ? 512 : 256,
       repeatX: 5,
       repeatY: 3,
       normalStrength: 0.6,
@@ -469,7 +472,10 @@ export class ZeissOpticalBenchScene {
 
     // 1. Zeiss Darkroom Studio Cyclorama Enclosure (Custom Shader #5)
     this.backdropMat = createOpticalWipeBackdropMaterial();
-    const cyclorama = new THREE.Mesh(new THREE.SphereGeometry(16.5, 32, 20), this.backdropMat);
+    const cyclorama = new THREE.Mesh(
+      new THREE.SphereGeometry(16.5, isHighGpu ? 32 : 24, isHighGpu ? 20 : 16),
+      this.backdropMat,
+    );
     cyclorama.position.y = 1.2;
     this.scene.add(cyclorama);
 
@@ -712,7 +718,7 @@ export class ZeissOpticalBenchScene {
       anisotropy: 0.78,
     });
     this.goldKnotMesh = new THREE.Mesh(
-      new THREE.TorusKnotGeometry(0.45, 0.155, 224, 36),
+      new THREE.TorusKnotGeometry(0.45, 0.155, isHighGpu ? 160 : 96, isHighGpu ? 28 : 20),
       this.goldKnotMat,
     );
     this.goldKnotMesh.position.set(1.56, 0.98, -0.96);
@@ -740,7 +746,7 @@ export class ZeissOpticalBenchScene {
       anisotropy: 0.92,
     });
     this.titaniumRingMesh = new THREE.Mesh(
-      new THREE.TorusGeometry(0.41, 0.125, 42, 112),
+      new THREE.TorusGeometry(0.41, 0.125, isHighGpu ? 32 : 20, isHighGpu ? 84 : 52),
       this.titaniumRingMat,
     );
     this.titaniumRingMesh.position.set(-1.12, 0.74, -1.04);
@@ -887,7 +893,7 @@ export class ZeissOpticalBenchScene {
       this.lastLightingMode = state.lightingMode;
       if (state.lightingMode === 'atelier') {
         this.pmremAtelier.applyToScene(this.scene, 1.18);
-        this.scene.background = new THREE.Color('#14161e');
+        this.scene.background = this.bgColorAtelier;
         this.keyLight.color.set('#fff1db');
         this.keyLight.intensity = 2.9;
         this.rimLight.color.set('#7dd3fc');
@@ -897,7 +903,7 @@ export class ZeissOpticalBenchScene {
         this.hemiLight.intensity = 0.72;
       } else {
         this.pmremObsidian.applyToScene(this.scene, 1.05);
-        this.scene.background = new THREE.Color('#060912');
+        this.scene.background = this.bgColorObsidian;
         this.keyLight.color.set('#d8f3ff');
         this.keyLight.intensity = 2.45;
         this.rimLight.color.set('#f5a623');

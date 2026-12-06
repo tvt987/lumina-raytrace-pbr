@@ -367,10 +367,14 @@ const DocsBookIcon: React.FC<{ readonly size?: number }> = ({ size = 14 }) => (
 
 export interface ProjectDocsDrawerProps {
   readonly locale?: Locale;
+  readonly initialOpen?: boolean;
 }
 
-export const ProjectDocsDrawer: React.FC<ProjectDocsDrawerProps> = ({ locale = "en" }) => {
-  const [isOpen, setIsOpen] = useState<boolean>(false);
+export const ProjectDocsDrawer: React.FC<ProjectDocsDrawerProps> = ({
+  locale = "en",
+  initialOpen = false,
+}) => {
+  const [isOpen, setIsOpen] = useState<boolean>(initialOpen);
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [copied, setCopied] = useState<boolean>(false);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);

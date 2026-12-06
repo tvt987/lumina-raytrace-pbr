@@ -79,6 +79,19 @@ export interface Dictionary {
     btnPlay: string;
     btnResetCam: string;
     pausedGpu: string;
+    soundOff: string;
+    soundOn: string;
+    soundAria: string;
+    tourStart: string;
+    tourStop: string;
+    tourAria: string;
+    tourBadge: string;
+    tourStops: {
+      prism_caustic: string;
+      physicist_spectrophotometer: string;
+      laser_collimator_rail: string;
+      full_optical_bench: string;
+    };
     livingLab: {
       barLabel: string;
       badge: string;
@@ -305,6 +318,19 @@ export const TRANSLATIONS: Record<Locale, Dictionary> = {
       btnPlay: "Play",
       btnResetCam: "Reset",
       pausedGpu: "PAUSED | 0 GPU",
+      soundOff: "Sound: OFF",
+      soundOn: "Sound: ON",
+      soundAria: "Toggle procedural optical lab audio",
+      tourStart: "Tour",
+      tourStop: "Stop",
+      tourAria: "Toggle 4-stop guided cinematic camera tour",
+      tourBadge: "TOUR",
+      tourStops: {
+        prism_caustic: "Glass Prism & Caustic Dispersion",
+        physicist_spectrophotometer: "Senior Optical Physicist & Spectrophotometer",
+        laser_collimator_rail: "Laser Collimator Rail",
+        full_optical_bench: "Full Optical Bench",
+      },
       livingLab: {
         barLabel: "Optical Bench Living Experiment Director",
         badge: "LIVE LAB",
@@ -533,6 +559,19 @@ export const TRANSLATIONS: Record<Locale, Dictionary> = {
       btnPlay: "Chạy",
       btnResetCam: "Đặt Lại",
       pausedGpu: "TẠM DỪNG | 0 GPU",
+      soundOff: "Âm: TẮT",
+      soundOn: "Âm: BẬT",
+      soundAria: "Bật tắt âm thanh phòng quang học",
+      tourStart: "Tham Quan",
+      tourStop: "Dừng",
+      tourAria: "Bật tắt tham quan 4 góc máy quang học",
+      tourBadge: "TOUR",
+      tourStops: {
+        prism_caustic: "Lăng Kính & Tụ Quang Tán Sắc",
+        physicist_spectrophotometer: "Nhà Vật Lý & Máy Quang Phổ",
+        laser_collimator_rail: "Đường Ray Chuẩn Trực Laser",
+        full_optical_bench: "Toàn Cảnh Bàn Quang Học",
+      },
       livingLab: {
         barLabel: "Điều Khiển Thí Nghiệm Quang Học Sống",
         badge: "LAB SỐNG",

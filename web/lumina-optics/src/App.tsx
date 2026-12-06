@@ -1,4 +1,12 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  Suspense,
+  startTransition,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   CAUCHY_PRESETS,
   MATERIAL_PRESETS,
@@ -23,9 +31,10 @@ import type {
 } from "./graphics/opticalBenchScene";
 
 // Rule 5: Keep T=0 chunks <= 5 (index, react, three, graphics-aaa, workbench-deep)
+const loadProjectDocsDrawer = () => import("./components/ProjectDocsDrawer");
 const OpticalStudioStage = React.lazy(() => import("./graphics/OpticalStudioStage"));
 const DeepWorkbench = React.lazy(() => import("./components/DeepWorkbench"));
-const ProjectDocsDrawer = React.lazy(() => import("./components/ProjectDocsDrawer"));
+const ProjectDocsDrawer = React.lazy(loadProjectDocsDrawer);
 
 const CAMERA_PRESET_ORDER: OpticalCameraPreset[] = ["bench", "prism", "bvh", "top"];
 const SPECIMEN_ORDER: SpecimenId[] = ["prism", "gold_knot", "titanium_ring", "colorchecker"];
@@ -81,57 +90,72 @@ export const App: React.FC = () => {
   const [wipeX, setWipeX] = useState<number>(0.58);
   const [bvhMaxDepth, setBvhMaxDepth] = useState<number>(2);
   const [deepMounted, setDeepMounted] = useState<boolean>(false);
+  const [docsMounted, setDocsMounted] = useState<boolean>(false);
 
-  // Rule 5: Defer below-the-fold workbench-deep chunk 180ms after initial hero paint (<= 4 T=0 JS fetches)
+  // Rule 5: Defer below-the-fold workbench-deep chunk after initial hero paint (<= 4 T=0 JS fetches)
   useEffect(() => {
-    const id = window.setTimeout(() => setDeepMounted(true), 180);
+    const id = window.setTimeout(() => {
+      startTransition(() => setDeepMounted(true));
+    }, 220);
     return () => window.clearTimeout(id);
   }, []);
 
-  // Calibrated Optics & Raytracing Twin State
+  // Calibrated Optics & Raytracing Twin State (urgent slider values + deferred heavy physics)
   const [material, setMaterial] = useState<PbrMaterialState>(INITIAL_MATERIAL);
   const [bvhInput, setBvhInput] = useState<BvhBenchmarkInput>(INITIAL_BVH);
   const [mcInput, setMcInput] = useState<MonteCarloInput>(INITIAL_MC);
 
+  const deferredMaterial = useDeferredValue(material);
+  const deferredBvhInput = useDeferredValue(bvhInput);
+  const deferredMcInput = useDeferredValue(mcInput);
+  const deferredBvhMaxDepth = useDeferredValue(bvhMaxDepth);
+
   const dict = TRANSLATIONS[locale];
   const pathLengthMm = material.pathLengthMm ?? 35;
+  const deferredPathLengthMm = deferredMaterial.pathLengthMm ?? 35;
 
   const brdf = useMemo(
     () =>
       evaluateBrdfSlice({
-        roughness: material.roughness,
-        metallic: material.metalness,
-        ior: material.ior,
-        incidentDeg: material.incidentDeg,
-        albedo: hexToLinearRgb(material.albedoHex),
+        roughness: deferredMaterial.roughness,
+        metallic: deferredMaterial.metalness,
+        ior: deferredMaterial.ior,
+        incidentDeg: deferredMaterial.incidentDeg,
+        albedo: hexToLinearRgb(deferredMaterial.albedoHex),
         samples: 91,
       }),
-    [material.roughness, material.metalness, material.ior, material.incidentDeg, material.albedoHex],
+    [
+      deferredMaterial.roughness,
+      deferredMaterial.metalness,
+      deferredMaterial.ior,
+      deferredMaterial.incidentDeg,
+      deferredMaterial.albedoHex,
+    ],
   );
 
   const dispersion = useMemo(
     () =>
       evaluateDispersion({
-        material: material.opticalMaterial,
-        incidentDeg: material.incidentDeg,
-        prismApexDeg: material.prismApexDeg,
+        material: deferredMaterial.opticalMaterial,
+        incidentDeg: deferredMaterial.incidentDeg,
+        prismApexDeg: deferredMaterial.prismApexDeg,
         samples: 31,
       }),
-    [material.opticalMaterial, material.incidentDeg, material.prismApexDeg],
+    [deferredMaterial.opticalMaterial, deferredMaterial.incidentDeg, deferredMaterial.prismApexDeg],
   );
 
   const absorption = useMemo(
     () =>
       evaluateAbsorptionSpectrum({
-        material: material.opticalMaterial,
-        pathLengthMm,
+        material: deferredMaterial.opticalMaterial,
+        pathLengthMm: deferredPathLengthMm,
         samples: 31,
       }),
-    [material.opticalMaterial, pathLengthMm],
+    [deferredMaterial.opticalMaterial, deferredPathLengthMm],
   );
 
-  const bvh = useMemo(() => evaluateBvhBenchmark(bvhInput), [bvhInput]);
-  const mc = useMemo(() => evaluateMonteCarloConvergence(mcInput), [mcInput]);
+  const bvh = useMemo(() => evaluateBvhBenchmark(deferredBvhInput), [deferredBvhInput]);
+  const mc = useMemo(() => evaluateMonteCarloConvergence(deferredMcInput), [deferredMcInput]);
 
   const sahStrategy = bvh.strategies[2];
 
@@ -139,29 +163,49 @@ export const App: React.FC = () => {
     setMaterial((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  const handlePatchMaterialDeferred = useCallback((patch: Partial<PbrMaterialState>) => {
+    startTransition(() => {
+      setMaterial((prev) => ({ ...prev, ...patch }));
+    });
+  }, []);
+
+  const handleChangeBvh = useCallback((patch: Partial<BvhBenchmarkInput>) => {
+    startTransition(() => {
+      setBvhInput((prev) => ({ ...prev, ...patch }));
+    });
+  }, []);
+
+  const handleChangeMc = useCallback((patch: Partial<MonteCarloInput>) => {
+    startTransition(() => {
+      setMcInput((prev) => ({ ...prev, ...patch }));
+    });
+  }, []);
+
   const handleSelectPreset = useCallback(
     (presetId: string) => {
       const found = MATERIAL_PRESETS.find((p) => p.id === presetId);
       if (!found) return;
-      setMaterial((prev) => ({
-        ...prev,
-        presetId: found.id,
-        name: locale === "vi" ? found.labelVi : found.labelEn,
-        albedoHex: found.albedoHex,
-        roughness: found.roughness,
-        metalness: found.metalness,
-        ior: found.ior,
-        clearcoat: found.clearcoat,
-        transmission: found.transmission,
-        opticalMaterial: found.opticalMaterial,
-      }));
-      if (found.transmission > 0.5) {
-        setSelectedSpecimen("prism");
-      } else if (found.id === "anodized_titanium") {
-        setSelectedSpecimen("titanium_ring");
-      } else {
-        setSelectedSpecimen("gold_knot");
-      }
+      startTransition(() => {
+        setMaterial((prev) => ({
+          ...prev,
+          presetId: found.id,
+          name: locale === "vi" ? found.labelVi : found.labelEn,
+          albedoHex: found.albedoHex,
+          roughness: found.roughness,
+          metalness: found.metalness,
+          ior: found.ior,
+          clearcoat: found.clearcoat,
+          transmission: found.transmission,
+          opticalMaterial: found.opticalMaterial,
+        }));
+        if (found.transmission > 0.5) {
+          setSelectedSpecimen("prism");
+        } else if (found.id === "anodized_titanium") {
+          setSelectedSpecimen("titanium_ring");
+        } else {
+          setSelectedSpecimen("gold_knot");
+        }
+      });
     },
     [locale],
   );
@@ -295,9 +339,65 @@ export const App: React.FC = () => {
             </div>
 
             <div className="header-utility-actions">
-              <Suspense fallback={null}>
-                <ProjectDocsDrawer locale={locale} />
-              </Suspense>
+              {docsMounted ? (
+                <Suspense
+                  fallback={
+                    <button
+                      type="button"
+                      className="docs-launcher-btn"
+                      data-testid="project-docs-launcher"
+                      aria-haspopup="dialog"
+                      aria-expanded={false}
+                    >
+                      <span>{locale === "vi" ? "Tài Liệu" : "Docs"}</span>
+                    </button>
+                  }
+                >
+                  <ProjectDocsDrawer locale={locale} initialOpen />
+                </Suspense>
+              ) : (
+                <button
+                  type="button"
+                  className="docs-launcher-btn"
+                  data-testid="project-docs-launcher"
+                  aria-haspopup="dialog"
+                  aria-expanded={false}
+                  aria-label={locale === "vi" ? "Mở tài liệu dự án" : "Open project documentation"}
+                  onPointerEnter={() => {
+                    void loadProjectDocsDrawer();
+                  }}
+                  onFocus={() => {
+                    void loadProjectDocsDrawer();
+                  }}
+                  onClick={() => {
+                    if (typeof window !== "undefined") {
+                      window.dispatchEvent(
+                        new CustomEvent("tvt:pause-bg-webgl", { detail: { paused: true } }),
+                      );
+                    }
+                    void loadProjectDocsDrawer();
+                    setDocsMounted(true);
+                  }}
+                >
+                  <svg
+                    width={14}
+                    height={14}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                    <line x1="9" y1="7" x2="16" y2="7" />
+                    <line x1="9" y1="11" x2="15" y2="11" />
+                  </svg>
+                  <span>{locale === "vi" ? "Tài Liệu" : "Docs"}</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -334,9 +434,9 @@ export const App: React.FC = () => {
             <div className="viewport-frame hero-viewport-frame">
               <Suspense fallback={<div className="stage-loading">{dict.loading}</div>}>
                 <OpticalStudioStage
-                  material={material}
+                  material={deferredMaterial}
                   bvhNodes={bvh.bvhTreeNodes}
-                  bvhMaxDepth={bvhMaxDepth}
+                  bvhMaxDepth={deferredBvhMaxDepth}
                   cameraPreset={cameraPreset}
                   lightingMode={lightingMode}
                   selectedSpecimen={selectedSpecimen}
@@ -463,7 +563,7 @@ export const App: React.FC = () => {
                           type="button"
                           className={`mini-btn ${material.opticalMaterial === key ? "mini-btn-cyan" : ""}`}
                           onClick={() =>
-                            handlePatchMaterial({
+                            handlePatchMaterialDeferred({
                               opticalMaterial: key,
                               ior: Number(p.a.toFixed(2)),
                             })
@@ -626,21 +726,21 @@ export const App: React.FC = () => {
           </aside>
         </section>
 
-        {/* BELOW-THE-FOLD DEEP PHOTOMETRIC WORKBENCH (ONE SINGLE LAZY CHUNK, DEFERRED 180MS!) */}
+        {/* BELOW-THE-FOLD DEEP PHOTOMETRIC WORKBENCH (ONE SINGLE LAZY CHUNK, DEFERRED!) */}
         {deepMounted && (
           <Suspense fallback={<div className="tab-suspense">{dict.loading}</div>}>
             <DeepWorkbench
-              material={material}
-              onChangeMaterial={handlePatchMaterial}
+              material={deferredMaterial}
+              onChangeMaterial={handlePatchMaterialDeferred}
               onSelectPreset={handleSelectPreset}
               brdf={brdf}
               dispersion={dispersion}
               absorption={absorption}
-              bvhInput={bvhInput}
-              onChangeBvh={(patch) => setBvhInput((prev) => ({ ...prev, ...patch }))}
+              bvhInput={deferredBvhInput}
+              onChangeBvh={handleChangeBvh}
               bvh={bvh}
-              mcInput={mcInput}
-              onChangeMc={(patch) => setMcInput((prev) => ({ ...prev, ...patch }))}
+              mcInput={deferredMcInput}
+              onChangeMc={handleChangeMc}
               mc={mc}
               locale={locale}
               dict={dict}
