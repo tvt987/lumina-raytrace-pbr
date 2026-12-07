@@ -31,7 +31,7 @@ Giao diện **Lumina Raytrace PBR** được thiết kế theo mô hình phòng 
 ### 4 Góc Máy Cài Sẵn (Camera Presets) & Chế Độ Ánh Sáng
 | Phím Tắt | Góc Máy (Preset) | Mục Đích Quan Sát (Inspection Focus) |
 | :--- | :--- | :--- |
-| `1` | **Bench Hero** (`Toàn Cảnh`) | Toàn cảnh bàn quang học Zeiss M6, Nhà Vật Lý Trưởng, 4 mẫu vật và hệ tia tán sắc phía trước. |
+| `1` | **Bench Hero** (`Toàn Cảnh`) | Toàn cảnh bàn quang học Zeiss M6, Goniometer cơ giới, cánh tay vi cấp 3 trục, xe trượt đầu dò phổ và 4 mẫu vật hiệu chuẩn. |
 | `2` | **Prism Macro** (`Lăng Kính`) | Cận cảnh lăng kính điện môi, chùm tia trắng Xenon, tia phản xạ Fresnel và 7 dải phổ tán sắc Cauchy. |
 | `3` | **SAH-BVH** (`Cây BVH`) | Tự động bật lưới dây AABB cây SAH-BVH đến độ sâu `0..3` bao quanh các mẫu vật. |
 | `4` | **Top Axis** (`Trục Đỉnh`) | Góc nhìn trục quang học từ trên xuống để đánh giá góc lệch tia, quạt tán sắc và vùng tụ quang sàn. |
@@ -48,14 +48,14 @@ Giao diện **Lumina Raytrace PBR** được thiết kế theo mô hình phòng 
 
 ## 3. Điều Khiển 4 Pha Thí Nghiệm Sống (Living Optics Lab Choreography)
 
-Ở cạnh dưới sân khấu 3D là thanh **LIVE LAB / LAB SỐNG** điều khiển trực tiếp **Chief Optical Physicist** cùng tổ hợp laser, tháp lăng kính cơ giới và máy quang phổ. Mặc định hệ thống chạy **Auto: On** (tự động chuyển pha theo chu kỳ `26.8s`), hoặc bạn có thể bấm trực tiếp từng pha để khóa và khảo sát chi tiết:
+Ở cạnh dưới sân khấu 3D là thanh **LIVE LAB / LAB SỐNG** điều khiển trực tiếp **Motorized Goniometer**, cánh tay vi cấp đồng thau 3 trục, tháp tách tia cơ giới và **Spectral Photometer Carriage** dọc ray tuyến tính. Mặc định hệ thống chạy **Auto: On** (tự động chuyển pha theo chu kỳ `26.8s`), hoặc bạn có thể bấm trực tiếp từng pha để khóa và khảo sát chi tiết:
 
 | Pha | Tên Pha (EN / VI) | Thời Lượng | Nhãn Trạng Thái (Cue) | Diễn Biến 3D Trực Quan Trên Bàn Quang Học |
 | :--- | :--- | :--- | :--- | :--- |
-| **1** | **Laser Align** (`Căn Chỉnh Tia Laser`) | `6.5s` | `MICROMETER ZERO` (`CHỈNH VI CẤP`) | Nhà Vật Lý Trưởng đưa tay trái xoay trống vi cấp đồng thau (`2.2 rad/s`), tia dẫn hướng hổ phách chiếu sáng rõ hội tụ chùm tia đồng pha vào tháp lăng kính. |
-| **2** | **Prism Split** (`Tán Sắc Quang Phổ`) | `7.0s` | `5-BAND RAINBOW` (`PHỔ 5 DẢI MÀU`) | Tháp lăng kính tinh thể cơ giới xoay đến góc `+0.68 rad`, tách chùm laser ruby thành **5 dải cầu vồng quang phổ** (`660nm Red`, `595nm Amber`, `530nm Emerald`, `480nm Cyan`, `425nm Violet`) kèm các xung photon trượt vào 5 thanh diode máy quang phổ và bảng phân tích console. |
-| **3** | **Caustic Focus** (`Hội Tụ Tụ Quang PBR`) | `6.8s` | `REFRACTIVE FOCUS` (`TỤ QUANG KHÚC XẠ`) | Cụm vòng tụ quang khúc xạ (`causticFocalGroup`) co hội tụ sắc nét với ánh tím trên bàn M6, đồng thời Nhà Vật Lý nâng máy tính bảng chẩn đoán lên kiểm chuẩn thông số (`tabletInspect = 0.96`). |
-| **4** | **Spectral Lock** (`Chốt Chuẩn Quang Học`) | `6.5s` | `COHERENCE LOCKED` (`KHÓA ĐỒNG BỘ`) | Vương miện đồng bộ ngọc lục bảo (`#34d399`) trên đỉnh máy quang phổ và vòng chuẩn trên bàn rực sáng ổn định khi Nhà Vật Lý thực hiện cử chỉ xác nhận chốt chuẩn (`signOffLift = 1.0`). |
+| **1** | **Laser Align** (`Căn Chỉnh Tia Laser`) | `6.5s` | `MICROMETER ZERO` (`CHỈNH VI CẤP`) | Cánh tay căn chỉnh vi cấp đồng thau xoay trống vi cấp (`2.6 rad/s`), đưa bàn xoay Goniometer về điểm 0 chuẩn và chiếu tia dẫn hướng hổ phách vào mặt tới lăng kính BK7. |
+| **2** | **Prism Split** (`Tán Sắc Quang Phổ`) | `7.0s` | `5-BAND RAINBOW` (`PHỔ 5 DẢI MÀU`) | Goniometer cơ giới và tháp lăng kính tinh thể xoay góc tách tia (`+0.68 rad`), bung **5 dải cầu vồng quang phổ** (`660nm - 425nm`) cùng quạt 7 dải Cauchy quét qua các kênh diode trên ray cảm biến. |
+| **3** | **Caustic Focus** (`Hội Tụ Tụ Quang PBR`) | `6.8s` | `SPECTRAL SCAN` (`QUÉT ĐẦU DÒ PHỔ`) | Xe trượt cảm biến quang phổ tăng tốc quét dọc trục vít me đồng thau (`2.15 rad/s`), kích sáng từng đèn LED khóa bước sóng khi cắt ngang chùm tia đồng thời cụm vòng tụ quang (`causticFocalGroup`) co hội tụ sắc nét. |
+| **4** | **Spectral Lock** (`Chốt Chuẩn Quang Học`) | `6.5s` | `COHERENCE LOCKED` (`KHÓA ĐỒNG BỘ`) | Toàn bộ mảng LED khóa bước sóng trên xe trượt, vương miện đồng bộ ngọc lục bảo (`#34d399`) và vòng chuẩn trên bàn M6 chốt sáng ổn định ở trạng thái đồng pha hoàn toàn. |
 
 - Bấm nút **Auto: On / Off** để bật hoặc tạm dừng chu kỳ tự động chuyển pha.
 - Bấm **Pause** (hoặc phím `Space`) để đóng băng khung hình 3D tại đúng thời điểm mong muốn (`0 GPU` khi tạm dừng).

@@ -197,7 +197,7 @@ describe('Wave 19D 4-Stop Guided Cinematic Camera Tour Kinematics', () => {
     expect(OPTICS_TOUR_STOPS).toHaveLength(4);
     expect(OPTICS_TOUR_STOPS.map((s) => s.id)).toEqual([
       'prism_caustic',
-      'physicist_spectrophotometer',
+      'goniometer_detector_carriage',
       'laser_collimator_rail',
       'full_optical_bench',
     ]);

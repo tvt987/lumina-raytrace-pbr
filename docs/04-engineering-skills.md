@@ -26,7 +26,7 @@
 | **Spatial Acceleration (SAH-BVH)** | Mô hình chi phí Surface Area Heuristic phân thùng so sánh `Brute-Force O(N)` vs `Median-Split` vs `SAH-BVH` từ `10K` đến `10M` tam giác; xây dựng cây AABB 3D phân tầng và dự báo băng thông `Mrays/s` + bộ nhớ 32 byte/node. | `app/physics.py`, `opticsTwin.ts`, `BvhMonteCarloTab.tsx` |
 | **Monte Carlo Variance Reduction** | Mô phỏng phương sai Veach Multiple Importance Sampling (`Power Heuristic beta=2.0`) kết hợp GGX BRDF PDF và Area-Light Solid Angle PDF bằng cầu phương cực 360 nút tất định, kiểm chứng độ dốc `-0.50` và `VRF`. | `app/physics.py`, `opticsTwin.ts`, `ADR-002` |
 | **Custom GLSL & Procedural Generation** | Viết 5 shader GLSL tùy biến (single-pass screen wipe không dùng FBO, caustic cộng tính, volumetric beams gộp 1 draw call), sinh `26` `DataTexture` PBR thủ tục bằng nhiễu tuần hoàn và 2 dàn đèn `PMREMGenerator` nội bộ. | `opticalShaders.ts`, `proceduralPbrFoundry.ts`, `proceduralPmrem.ts` |
-| **Articulated 3D Rigging** | Dựng mô hình phân cấp khớp động cho Nhà Vật Lý Trưởng (`torsoGroup`, `headGroup`, `leftArmGroup`, `rightArmGroup`), tháp lăng kính cơ giới và 5 dải tia phổ đồng bộ giảm chấn mũ (`dampValue`). | `livingOpticsActors.ts` |
+| **Articulated 3D Optomechanics** | Dựng mô hình phân cấp khớp cơ giới Zeiss gồm Goniometer bánh răng vi cấp 24 răng (`InstancedMesh`), cánh tay căn chỉnh 3 trục (`armYawGroup`, `armLowerGroup`, `armElbowGroup`, `armWristGroup`), tháp tách tia tinh thể và xe trượt cảm biến phổ tuyến tính giảm chấn mũ (`dampValue`). | `livingOpticsActors.ts` |
 | **Cross-Pipeline Shader Codegen** | Bộ sinh mã tự động đồng bộ thông số thực sang 3 chuẩn đồ họa công nghiệp: **GLSL 450**, **WebGPU WGSL**, và **OpenUSD MaterialX (`.usda`)**. | `shaderExport.ts` |
 
 ---

@@ -13,6 +13,13 @@ export interface LivingOpticsSharedMaterials {
   readonly titaniumMat: THREE.MeshStandardMaterial;
 }
 
+export interface LivingOpticsSyncParams {
+  readonly incidentDeg: number;
+  readonly prismApexDeg: number;
+  readonly dispersionSpreadNorm: number;
+  readonly tirRatio: number;
+}
+
 interface SpectralRayRig {
   readonly bandIndex: number;
   readonly spreadNorm: number; // -1..+1
@@ -21,10 +28,18 @@ interface SpectralRayRig {
   readonly sheathMat: THREE.MeshBasicMaterial;
   readonly pulseMesh: THREE.Mesh;
   readonly pulseMat: THREE.MeshBasicMaterial;
-  readonly detectorBarMat: THREE.MeshStandardMaterial;
+  readonly detectorBarMat: THREE.MeshBasicMaterial;
+  readonly foreLedMat: THREE.MeshBasicMaterial;
   readonly consoleBarMesh: THREE.Mesh;
-  readonly consoleBarMat: THREE.MeshStandardMaterial;
+  readonly consoleBarMat: THREE.MeshBasicMaterial;
+  readonly baseColor: THREE.Color;
   readonly baseHex: number;
+}
+
+interface MainWavelengthLed {
+  readonly bandPos: number; // -1..+1 along exit plane
+  readonly color: THREE.Color;
+  readonly mat: THREE.MeshBasicMaterial;
 }
 
 const SPECTRAL_BANDS_5: ReadonlyArray<{ readonly hex: number; readonly spreadNorm: number }> = [
@@ -35,32 +50,61 @@ const SPECTRAL_BANDS_5: ReadonlyArray<{ readonly hex: number; readonly spreadNor
   { hex: 0xa855f7, spreadNorm: 1.0 },  // 425nm Violet
 ];
 
+// 7-band Cauchy exit wavelengths matched to opticalBenchScene.ts [415..675nm]
+const SPECTRAL_BANDS_7: ReadonlyArray<{ readonly hex: number; readonly bandPos: number }> = [
+  { hex: 0xff3b5c, bandPos: -1.0 },   // 675nm Red
+  { hex: 0xff7a2f, bandPos: -0.667 }, // 625nm Orange
+  { hex: 0xf5c423, bandPos: -0.333 }, // 580nm Amber
+  { hex: 0x34d399, bandPos: 0.0 },    // 535nm Emerald
+  { hex: 0x22d3ee, bandPos: 0.333 },  // 495nm Cyan
+  { hex: 0x3b82f6, bandPos: 0.667 },  // 455nm Blue
+  { hex: 0xa855f7, bandPos: 1.0 },    // 415nm Violet
+];
+
+const PRISM_STAGE_X = -0.38;
+const PRISM_STAGE_Z = 0.42;
+
 const BEAM_ORIGIN_X = 0.20;
 const BEAM_Y = 0.46;
 const BEAM_Z = 1.46;
 const DETECTOR_X = 2.12;
 const BEAM_SPAN_X = DETECTOR_X - BEAM_ORIGIN_X;
 
+const ARM_BASE_X = 0.48;
+const ARM_BASE_Z = -0.38;
+// Vector from arm pedestal (0.48, -0.38) -> prism (-0.38, 0.42) is (-0.86, +0.80)
+const ARM_BASE_YAW_RAD = Math.atan2(-0.80, -0.86);
+
 export class LivingOpticsWorld {
   public readonly root: THREE.Group;
 
-  // Physicist articulated joints
-  private readonly physicistRoot: THREE.Group;
-  private readonly torsoGroup: THREE.Group;
-  private readonly headGroup: THREE.Group;
-  private readonly leftArmGroup: THREE.Group;
-  private readonly leftForearmGroup: THREE.Group;
-  private readonly rightArmGroup: THREE.Group;
-  private readonly rightForearmGroup: THREE.Group;
-  private readonly tabletScreenMat: THREE.MeshStandardMaterial;
+  // Actor 1A: Motorized Rotary Goniometer Stage & Worm-Gear Stepper Drive
+  private readonly goniometerRotaryGroup: THREE.Group;
+  private readonly goniometerRingMat: THREE.MeshBasicMaterial;
+  private readonly wormDriveGroup: THREE.Group;
+  private readonly wormLedMat: THREE.MeshBasicMaterial;
 
-  // Bench console + brass micrometer lens mount
+  // Actor 1B: Articulated 3-Axis Brass/Black-Anodized Micrometer Alignment Arm
+  private readonly armYawGroup: THREE.Group;
+  private readonly armLowerGroup: THREE.Group;
+  private readonly armElbowGroup: THREE.Group;
+  private readonly armWristGroup: THREE.Group;
+  private readonly armLeadScrew: THREE.Mesh;
   private readonly micrometerDrum: THREE.Group;
-  private readonly consoleStatusMat: THREE.MeshBasicMaterial;
+  private readonly armStatusLedMat: THREE.MeshBasicMaterial;
+  private readonly armBaseHaloMat: THREE.MeshBasicMaterial;
   private readonly pilotBeamMat: THREE.MeshBasicMaterial;
   private readonly pilotBeamCoreMat: THREE.MeshBasicMaterial;
 
-  // Multi-wavelength dispersion laser + robotic turret + spectrometer
+  // Actor 2A: Main 7-Band Exit-Plane Linear-Rail Spectral Photometer Detector Carriage
+  private readonly mainCarriageGroup: THREE.Group;
+  private readonly mainLeadScrew: THREE.Group;
+  private readonly mainStepperLedMat: THREE.MeshBasicMaterial;
+  private readonly mainApertureMat: THREE.MeshBasicMaterial;
+  private readonly mainCursorBeamMat: THREE.MeshBasicMaterial;
+  private readonly mainLeds: MainWavelengthLed[] = [];
+
+  // Actor 2B: Foreground Multi-Wavelength Dispersion Laser, Motorized Beam Splitter & Linear-Rail Spectrometer Carriage
   private readonly turretHeadGroup: THREE.Group;
   private readonly turretCrystalMesh: THREE.Mesh;
   private readonly turretRingMat: THREE.MeshBasicMaterial;
@@ -69,11 +113,17 @@ export class LivingOpticsWorld {
   private readonly inputPulseMeshes: THREE.Mesh[] = [];
   private readonly inputPulseMat: THREE.MeshBasicMaterial;
   private readonly spectralRays: SpectralRayRig[] = [];
+  private readonly foreCarriageGroup: THREE.Group;
+  private readonly foreLeadScrew: THREE.Group;
+  private readonly foreApertureMat: THREE.MeshBasicMaterial;
   private readonly detectorCrownGroup: THREE.Group;
   private readonly detectorCrownMat: THREE.MeshBasicMaterial;
   private readonly detectorApertureGlowMat: THREE.MeshBasicMaterial;
 
-  // Caustic focal halo & coherence calibration rings
+  // Assembly 3: Rear-Left Compact Benchtop Spectral Telemetry Console (Non-Human)
+  private readonly consoleStatusMat: THREE.MeshBasicMaterial;
+
+  // Assembly 4: Caustic Focal Halo & Coherence Calibration Rings
   private readonly causticFocalGroup: THREE.Group;
   private readonly causticOuterRingMat: THREE.MeshBasicMaterial;
   private readonly causticInnerRingMat: THREE.MeshBasicMaterial;
@@ -82,7 +132,7 @@ export class LivingOpticsWorld {
   private readonly benchCoherenceRing: THREE.Mesh;
   private readonly benchCoherenceMat: THREE.MeshBasicMaterial;
 
-  // Owned disposable resources (disposed cleanly if dispose() is invoked directly)
+  // Owned disposable resources
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
 
@@ -91,27 +141,39 @@ export class LivingOpticsWorld {
   private phaseElapsedSec = 0;
   private smoothed: {
     turretAngleRad: number;
+    goniometerIndexRad: number;
+    armYawOffsetRad: number;
+    armPitchOffsetRad: number;
+    carriageScanPos: number;
+    carriageScanSpeed: number;
     beamIntensity: number;
     rainbowSpread: number;
     rainbowOpacity: number;
     causticFocus: number;
     coherenceLock: number;
     micrometerSpinRate: number;
-    tabletInspect: number;
-    signOffLift: number;
     pilotBeamOpacity: number;
-    headYawRad: number;
-    headPitchRad: number;
   };
   private micrometerAngle = 0;
+  private carriageSweepPhase = 0;
+  private currentCarriageNorm = 0;
+  private leadScrewAngle = 0;
+
+  // Synchronized live optical parameters from ZeissOpticalBenchScene
+  private incidentDeg = 48;
+  private prismApexDeg = 60;
+  private dispersionSpreadNorm = 0.48;
+  private tirRatio = 0;
 
   // Pre-allocated scratch colors (zero allocations inside update!)
   private readonly colorAmber = new THREE.Color(0xf5a623);
   private readonly colorCyan = new THREE.Color(0x38bdf8);
   private readonly colorViolet = new THREE.Color(0xc084fc);
   private readonly colorEmerald = new THREE.Color(0x34d399);
+  private readonly colorDarkLed = new THREE.Color(0x162230);
   private readonly scratchColorA = new THREE.Color();
   private readonly scratchColorB = new THREE.Color();
+  private readonly scratchColorC = new THREE.Color();
 
   public constructor(shared: LivingOpticsSharedMaterials) {
     this.root = new THREE.Group();
@@ -120,7 +182,7 @@ export class LivingOpticsWorld {
     const initTargets = getOpticsPhaseSpec('laser_align').targets;
     this.smoothed = { ...initTargets };
 
-    // Shared custom sculpted PBR materials (zero PointLights!)
+    // Sleek precision optics metals & sapphire crystal (ZERO PointLights!)
     const aluminumMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: '#c8d4e3',
@@ -128,761 +190,449 @@ export class LivingOpticsWorld {
         metalness: 0.88,
       }),
     );
-    const labCoatMat = this.trackMat(
+    const darkAnodizedMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: '#eef3fb',
-        roughness: 0.56,
-        metalness: 0.04,
-        emissive: '#141c2a',
-        emissiveIntensity: 0.45,
-      }),
-    );
-    const turtleneckMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#171d29',
-        roughness: 0.72,
-        metalness: 0.08,
-      }),
-    );
-    const trousersMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#1c2331',
-        roughness: 0.78,
-        metalness: 0.06,
-      }),
-    );
-    const shoeMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#10141d',
-        roughness: 0.45,
-        metalness: 0.2,
-      }),
-    );
-    const skinMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#ebbfa2',
-        roughness: 0.54,
-        metalness: 0.02,
-        emissive: '#281810',
-        emissiveIntensity: 0.38,
-      }),
-    );
-    const hairMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#231a16',
-        roughness: 0.66,
-        metalness: 0.06,
-      }),
-    );
-    const scleraMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#f8fafc',
-        roughness: 0.25,
-        metalness: 0.0,
-        emissive: '#475569',
-        emissiveIntensity: 0.55,
-      }),
-    );
-    const irisMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#1a2b3e',
-        roughness: 0.22,
-        metalness: 0.05,
-      }),
-    );
-    const pupilMat = this.trackMat(
-      new THREE.MeshBasicMaterial({
-        color: '#06090f',
-      }),
-    );
-    const catchlightMat = this.trackMat(
-      new THREE.MeshBasicMaterial({
-        color: '#ffffff',
-      }),
-    );
-    const smileMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#be645c',
-        roughness: 0.48,
-        metalness: 0.02,
-        emissive: '#381514',
-        emissiveIntensity: 0.35,
-      }),
-    );
-    const cheekMat = this.trackMat(
-      new THREE.MeshBasicMaterial({
-        color: '#ea8d82',
-        transparent: true,
-        opacity: 0.22,
-        depthWrite: false,
-      }),
-    );
-    const safetyLensMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#f5a623',
-        emissive: '#f5a623',
-        emissiveIntensity: 0.18,
-        roughness: 0.12,
-        metalness: 0.12,
-        transparent: true,
-        opacity: 0.22,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      }),
-    );
-    const safetyRimMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#f5a623',
-        roughness: 0.32,
-        metalness: 0.78,
-        emissive: '#6e4308',
-        emissiveIntensity: 0.4,
+        color: '#141923',
+        roughness: 0.38,
+        metalness: 0.82,
       }),
     );
     const crystalMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: '#d8f4ff',
         emissive: '#38bdf8',
-        emissiveIntensity: 0.42,
+        emissiveIntensity: 0.45,
         roughness: 0.08,
-        metalness: 0.12,
+        metalness: 0.14,
         transparent: true,
-        opacity: 0.76,
-      }),
-    );
-    const badgeCyanMat = this.trackMat(
-      new THREE.MeshBasicMaterial({
-        color: '#38bdf8',
+        opacity: 0.78,
       }),
     );
 
     // =========================================================================
-    // 1. CHIEF OPTICAL PHYSICIST + ILLUMINATED SPECTRAL CONSOLE + MICROMETER
-    // Standing in the clear spotlight window between ColorChecker & Titanium Ring
-    // facing +0.44 rad across the Zeiss optical bench and hero camera!
+    // 1A. MOTORIZED PRECISION BRASS/ANODIZED ROTARY GONIOMETER STAGE
+    // Concentric motorized vernier gear ring + worm-gear stepper drive around
+    // the main BK7 glass prism at (-0.38, 0, 0.42).
     // =========================================================================
-    this.physicistRoot = new THREE.Group();
-    this.physicistRoot.position.set(-2.72, -1.74, -2.52);
-    this.physicistRoot.rotation.y = 0.44;
-    this.root.add(this.physicistRoot);
+    this.goniometerRotaryGroup = new THREE.Group();
+    this.goniometerRotaryGroup.name = 'MotorizedPrismGoniometer';
+    this.goniometerRotaryGroup.position.set(PRISM_STAGE_X, 0.25, PRISM_STAGE_Z);
+    this.root.add(this.goniometerRotaryGroup);
 
-    // Lower body (floor y=0 local -> waist y=1.74 local = breadboard flush y=0 world)
-    for (const side of [-1, 1]) {
-      const shoe = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.15, 0.11, 0.28)), shoeMat);
-      shoe.position.set(side * 0.135, 0.055, 0.05);
-      this.physicistRoot.add(shoe);
-
-      const lowerLeg = new THREE.Mesh(
-        this.trackGeo(new THREE.CylinderGeometry(0.080, 0.068, 0.78, 16)),
-        trousersMat,
-      );
-      lowerLeg.position.set(side * 0.135, 0.49, 0);
-      this.physicistRoot.add(lowerLeg);
-
-      const upperLeg = new THREE.Mesh(
-        this.trackGeo(new THREE.CylinderGeometry(0.102, 0.082, 0.84, 16)),
-        trousersMat,
-      );
-      upperLeg.position.set(side * 0.135, 1.28, 0);
-      this.physicistRoot.add(upperLeg);
-    }
-
-    const pelvis = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.21, 0.22, 0.24, 20)),
-      trousersMat,
-    );
-    pelvis.scale.set(1.10, 1, 0.76);
-    pelvis.position.set(0, 1.66, 0);
-    this.physicistRoot.add(pelvis);
-
-    // Upper body torsoGroup pivots at waist (y = 1.76 local -> +0.02 world)
-    this.torsoGroup = new THREE.Group();
-    this.torsoGroup.position.set(0, 1.76, 0);
-    this.physicistRoot.add(this.torsoGroup);
-
-    // Inner Obsidian Turtleneck (clearly visible in the crisp V-front of the open lab coat!)
-    const innerChest = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.215, 0.178, 0.94, 22)),
-      turtleneckMat,
-    );
-    innerChest.scale.set(1.12, 1, 0.74);
-    innerChest.position.set(0, 0.48, 0.025);
-    innerChest.castShadow = true;
-    this.torsoGroup.add(innerChest);
-
-    const turtleneckFrontPlacket = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.165, 0.84, 0.08)),
-      turtleneckMat,
-    );
-    turtleneckFrontPlacket.position.set(0, 0.50, 0.145);
-    this.torsoGroup.add(turtleneckFrontPlacket);
-
-    const turtleneckCollar = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.098, 0.118, 0.16, 20)),
-      turtleneckMat,
-    );
-    turtleneckCollar.position.set(0, 1.00, 0.015);
-    this.torsoGroup.add(turtleneckCollar);
-
-    // Tailored Crisp White Optical-Lab Coat (sleek open-front V over obsidian turtleneck!)
-    const coatBack = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.242, 0.215, 0.94, 24, 1, false, Math.PI * 0.28, Math.PI * 1.44)),
-      labCoatMat,
-    );
-    coatBack.scale.set(1.16, 1, 0.80);
-    coatBack.rotation.y = Math.PI;
-    coatBack.position.set(0, 0.47, -0.008);
-    coatBack.castShadow = true;
-    this.torsoGroup.add(coatBack);
-
-    // Smooth contoured shoulder yoke blending torso into sleeves naturally
-    const shoulderYoke = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.115, 0.115, 0.50, 18)),
-      labCoatMat,
-    );
-    shoulderYoke.rotation.z = Math.PI / 2;
-    shoulderYoke.scale.set(0.85, 1.0, 0.82);
-    shoulderYoke.position.set(0, 0.86, 0.0);
-    this.torsoGroup.add(shoulderYoke);
-
-    // Lower lab coat skirt panels extending neatly below waist
-    const coatSkirt = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.22, 0.27, 0.54, 24, 1, false, Math.PI * 0.24, Math.PI * 1.52)),
-      labCoatMat,
-    );
-    coatSkirt.scale.set(1.16, 1, 0.82);
-    coatSkirt.rotation.y = Math.PI;
-    coatSkirt.position.set(0, -0.25, -0.008);
-    this.torsoGroup.add(coatSkirt);
-
-    // Tailored front left & right coat panels leaving a bold dark obsidian turtleneck V-inset
-    for (const side of [-1, 1]) {
-      const frontPanel = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.135, 0.92, 0.13)),
-        labCoatMat,
-      );
-      frontPanel.position.set(side * 0.175, 0.45, 0.102);
-      frontPanel.rotation.y = -side * 0.18;
-      frontPanel.castShadow = true;
-      this.torsoGroup.add(frontPanel);
-
-      const lapel = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.068, 0.36, 0.028)),
-        labCoatMat,
-      );
-      lapel.position.set(side * 0.135, 0.77, 0.178);
-      lapel.rotation.z = side * 0.26;
-      lapel.rotation.y = -side * 0.20;
-      this.torsoGroup.add(lapel);
-
-      const shoulderCap = new THREE.Mesh(
-        this.trackGeo(new THREE.SphereGeometry(0.108, 16, 12)),
-        labCoatMat,
-      );
-      shoulderCap.scale.set(1.05, 0.92, 0.92);
-      shoulderCap.position.set(side * 0.268, 0.85, 0.0);
-      this.torsoGroup.add(shoulderCap);
-    }
-
-    // Lab Coat Collar around neck back/sides
-    const coatCollar = new THREE.Mesh(
-      this.trackGeo(new THREE.TorusGeometry(0.128, 0.026, 10, 22, Math.PI * 1.32)),
-      labCoatMat,
-    );
-    coatCollar.rotation.x = Math.PI / 2;
-    coatCollar.rotation.z = -Math.PI * 0.16;
-    coatCollar.position.set(0, 0.94, -0.005);
-    this.torsoGroup.add(coatCollar);
-
-    // Photonics Chief ID Badge on Left Chest (+X in local coords)
-    const idCard = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.088, 0.118, 0.014)),
-      shared.obsidianMat,
-    );
-    idCard.position.set(0.175, 0.63, 0.175);
-    this.torsoGroup.add(idCard);
-
-    const idStripe = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.072, 0.028, 0.018)),
-      badgeCyanMat,
-    );
-    idStripe.position.set(0.175, 0.66, 0.178);
-    this.torsoGroup.add(idStripe);
-
-    const idClip = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.028, 0.026, 0.02)),
+    // Knurled champagne-brass precision gear drum collar
+    const gonioGearDrum = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.628, 0.628, 0.056, 48)),
       shared.brassMat,
     );
-    idClip.position.set(0.175, 0.70, 0.175);
-    this.torsoGroup.add(idClip);
+    this.goniometerRotaryGroup.add(gonioGearDrum);
 
-    // Neck + Sculpted Expressive Head (pivot at y = 1.12 above waist -> head center world y = 1.40)
-    const neck = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.088, 0.098, 0.22, 18)),
-      skinMat,
+    // 24 Instanced Peripheral Brass Vernier Gear Teeth (1 draw call!)
+    const toothCount = 24;
+    const toothGeo = this.trackGeo(new THREE.BoxGeometry(0.044, 0.046, 0.024));
+    const teethInstanced = new THREE.InstancedMesh(toothGeo, shared.brassMat, toothCount);
+    const tmpM = new THREE.Matrix4();
+    const tmpRot = new THREE.Matrix4();
+    const tmpTrans = new THREE.Matrix4();
+    for (let i = 0; i < toothCount; i++) {
+      const angle = (i / toothCount) * Math.PI * 2;
+      tmpRot.makeRotationY(-angle);
+      tmpTrans.makeTranslation(Math.cos(angle) * 0.648, 0, Math.sin(angle) * 0.648);
+      tmpM.multiplyMatrices(tmpTrans, tmpRot);
+      teethInstanced.setMatrixAt(i, tmpM);
+    }
+    teethInstanced.instanceMatrix.needsUpdate = true;
+    this.goniometerRotaryGroup.add(teethInstanced);
+
+    // Stepped anodized-obsidian vernier index ring + 3 precision brass clamp jaws
+    const vernierCollar = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.556, 0.022, 10, 48)),
+      darkAnodizedMat,
     );
-    neck.position.set(0, 1.11, 0.01);
-    this.torsoGroup.add(neck);
+    vernierCollar.rotation.x = Math.PI / 2;
+    vernierCollar.position.y = 0.115;
+    this.goniometerRotaryGroup.add(vernierCollar);
 
-    this.headGroup = new THREE.Group();
-    this.headGroup.position.set(0, 1.16, 0.01);
-    this.torsoGroup.add(this.headGroup);
-
-    // Main sculpted head oval (center at local y = 0.24 -> world y = 1.40)
-    const headPivot = new THREE.Group();
-    headPivot.position.set(0, 0.24, 0);
-    this.headGroup.add(headPivot);
-
-    const skull = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.242, 28, 22)),
-      skinMat,
-    );
-    skull.scale.set(0.94, 1.07, 0.96);
-    skull.castShadow = true;
-    headPivot.add(skull);
-
-    // Soft sculpted chin taper
-    const chin = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.115, 16, 12)),
-      skinMat,
-    );
-    chin.scale.set(1.08, 0.85, 0.92);
-    chin.position.set(0, -0.145, 0.092);
-    headPivot.add(chin);
-
-    // Ears
-    for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(
-        this.trackGeo(new THREE.SphereGeometry(0.046, 12, 10)),
-        skinMat,
-      );
-      ear.scale.set(0.55, 1.25, 0.85);
-      ear.position.set(side * 0.226, 0.005, -0.015);
-      headPivot.add(ear);
+    const clampGeo = this.trackGeo(new THREE.BoxGeometry(0.078, 0.058, 0.042));
+    const clampCapGeo = this.trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.024, 10));
+    for (let c = 0; c < 3; c++) {
+      const a = (c / 3) * Math.PI * 2 + Math.PI / 6;
+      const clampGroup = new THREE.Group();
+      clampGroup.position.set(Math.cos(a) * 0.535, 0.165, Math.sin(a) * 0.535);
+      clampGroup.rotation.y = -a;
+      const jaw = new THREE.Mesh(clampGeo, shared.brassMat);
+      jaw.castShadow = true;
+      clampGroup.add(jaw);
+      const screw = new THREE.Mesh(clampCapGeo, shared.titaniumMat);
+      screw.position.set(0.014, 0.036, 0);
+      clampGroup.add(screw);
+      this.goniometerRotaryGroup.add(clampGroup);
     }
 
-    // Sculpted Nose
-    const nose = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.024, 12, 10)),
-      skinMat,
-    );
-    nose.scale.set(0.86, 1.32, 1.08);
-    nose.position.set(0, -0.014, 0.232);
-    headPivot.add(nose);
-
-    // Expressive 3D Eyes: bright sclera + rich dark iris + pupil + bright white catchlight!
-    for (const side of [-1, 1]) {
-      const eyeX = side * 0.082;
-      const sclera = new THREE.Mesh(
-        this.trackGeo(new THREE.SphereGeometry(0.041, 16, 14)),
-        scleraMat,
-      );
-      sclera.scale.set(1.12, 0.92, 0.62);
-      sclera.position.set(eyeX, 0.032, 0.204);
-      headPivot.add(sclera);
-
-      const iris = new THREE.Mesh(
-        this.trackGeo(new THREE.SphereGeometry(0.025, 14, 12)),
-        irisMat,
-      );
-      iris.scale.set(1.0, 1.0, 0.55);
-      iris.position.set(eyeX, 0.032, 0.222);
-      headPivot.add(iris);
-
-      const pupil = new THREE.Mesh(
-        this.trackGeo(new THREE.SphereGeometry(0.013, 12, 10)),
-        pupilMat,
-      );
-      pupil.scale.set(1.0, 1.0, 0.55);
-      pupil.position.set(eyeX, 0.032, 0.232);
-      headPivot.add(pupil);
-
-      const catchlight = new THREE.Mesh(
-        this.trackGeo(new THREE.SphereGeometry(0.0082, 10, 8)),
-        catchlightMat,
-      );
-      catchlight.position.set(eyeX + 0.010, 0.042, 0.239);
-      headPivot.add(catchlight);
-
-      // Arched Eyebrows cleanly above each eye
-      const brow = new THREE.Mesh(
-        this.trackGeo(new THREE.TorusGeometry(0.048, 0.0095, 8, 16, Math.PI * 0.72)),
-        hairMat,
-      );
-      brow.position.set(eyeX, 0.064, 0.214);
-      brow.rotation.z = Math.PI * 0.14 - side * 0.10;
-      headPivot.add(brow);
-
-      // Soft warm cheek tone
-      const cheek = new THREE.Mesh(
-        this.trackGeo(new THREE.CircleGeometry(0.036, 14)),
-        cheekMat,
-      );
-      cheek.position.set(side * 0.128, -0.038, 0.194);
-      cheek.rotation.y = side * 0.42;
-      headPivot.add(cheek);
-    }
-
-    // Warm Smiling Mouth (U-curved upward at corners!)
-    const smileArc = Math.PI * 0.72;
-    const smile = new THREE.Mesh(
-      this.trackGeo(new THREE.TorusGeometry(0.056, 0.012, 10, 18, smileArc)),
-      smileMat,
-    );
-    // Rotate so arc spans [1.14*PI, 1.86*PI] -> center down, corners lifted in a warm smile
-    smile.rotation.z = Math.PI + (Math.PI - smileArc) * 0.5;
-    smile.position.set(0, -0.046, 0.212);
-    headPivot.add(smile);
-
-    // Amber-Tinted Laser-Safety Glasses (crisp rims + ultra-clear amber lenses keeping eyes 100% readable)
-    const glassesGroup = new THREE.Group();
-    glassesGroup.position.set(0, 0.030, 0.242);
-    headPivot.add(glassesGroup);
-
-    const browBar = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.32, 0.014, 0.014)),
-      safetyRimMat,
-    );
-    browBar.position.set(0, 0.052, 0.006);
-    glassesGroup.add(browBar);
-
-    const noseBridge = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.042, 0.012, 0.012)),
-      safetyRimMat,
-    );
-    noseBridge.position.set(0, 0.016, 0.006);
-    glassesGroup.add(noseBridge);
-
-    for (const side of [-1, 1]) {
-      const lx = side * 0.086;
-      const lens = new THREE.Mesh(
-        this.trackGeo(new THREE.PlaneGeometry(0.118, 0.082)),
-        safetyLensMat,
-      );
-      lens.position.set(lx, 0.006, 0.004);
-      lens.rotation.y = side * 0.12;
-      glassesGroup.add(lens);
-
-      const rimTop = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.124, 0.010, 0.012)),
-        safetyRimMat,
-      );
-      rimTop.position.set(lx, 0.048, 0.006);
-      rimTop.rotation.y = side * 0.12;
-      glassesGroup.add(rimTop);
-
-      const rimBot = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.116, 0.008, 0.010)),
-        safetyRimMat,
-      );
-      rimBot.position.set(lx, -0.036, 0.006);
-      rimBot.rotation.y = side * 0.12;
-      glassesGroup.add(rimBot);
-
-      const rimSide = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.010, 0.088, 0.012)),
-        safetyRimMat,
-      );
-      rimSide.position.set(side * 0.146, 0.006, -0.002);
-      glassesGroup.add(rimSide);
-
-      // Sleek temple arms extending cleanly back above ears
-      const templeArm = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.012, 0.014, 0.24)),
-        shared.titaniumMat,
-      );
-      templeArm.position.set(side * 0.184, 0.020, -0.115);
-      templeArm.rotation.y = -side * 0.22;
-      glassesGroup.add(templeArm);
-    }
-
-    // BACK-TILTED HAIR (CRITICAL: thetaLength <= Math.PI*0.5, rotation.x = -0.58, z = -0.088)
-    // Leaves forehead, brows, eyes, safety glasses, nose, and smiling mouth 100% open & bright!
-    const hairDome = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.256, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.48)),
-      hairMat,
-    );
-    hairDome.scale.set(0.98, 1.08, 1.02);
-    hairDome.rotation.x = -0.58;
-    hairDome.position.set(0, 0.048, -0.088);
-    hairDome.castShadow = true;
-    headPivot.add(hairDome);
-
-    const hairBackCrown = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.215, 20, 16)),
-      hairMat,
-    );
-    hairBackCrown.scale.set(0.96, 1.06, 0.78);
-    hairBackCrown.position.set(0, -0.005, -0.118);
-    headPivot.add(hairBackCrown);
-
-    // Cleanly tapered side hair strictly behind temples (z <= -0.05) + subtle groomed crown wave above forehead
-    for (const side of [-1, 1]) {
-      const sideLock = new THREE.Mesh(
-        this.trackGeo(new THREE.SphereGeometry(0.072, 12, 10)),
-        hairMat,
-      );
-      sideLock.scale.set(0.55, 1.45, 0.95);
-      sideLock.position.set(side * 0.215, 0.035, -0.075);
-      headPivot.add(sideLock);
-    }
-
-    const crownWave = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.125, 16, 12)),
-      hairMat,
-    );
-    crownWave.scale.set(1.35, 0.56, 0.85);
-    crownWave.position.set(-0.02, 0.228, -0.038);
-    crownWave.rotation.z = -0.14;
-    headPivot.add(crownWave);
-
-    // Articulated LEFT ARM (+X in local coords -> reaches Brass Micrometer Lens Mount!)
-    this.leftArmGroup = new THREE.Group();
-    this.leftArmGroup.position.set(0.295, 0.84, 0.02);
-    this.torsoGroup.add(this.leftArmGroup);
-
-    const leftUpperArm = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.068, 0.060, 0.43, 16)),
-      labCoatMat,
-    );
-    leftUpperArm.position.set(0, -0.215, 0);
-    leftUpperArm.castShadow = true;
-    this.leftArmGroup.add(leftUpperArm);
-
-    this.leftForearmGroup = new THREE.Group();
-    this.leftForearmGroup.position.set(0, -0.43, 0);
-    this.leftArmGroup.add(this.leftForearmGroup);
-
-    const leftForearm = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.058, 0.050, 0.37, 16)),
-      labCoatMat,
-    );
-    leftForearm.position.set(0, -0.185, 0);
-    leftForearm.castShadow = true;
-    this.leftForearmGroup.add(leftForearm);
-
-    const leftCuff = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.048, 0.048, 0.042, 14)),
-      turtleneckMat,
-    );
-    leftCuff.position.set(0, -0.38, 0);
-    this.leftForearmGroup.add(leftCuff);
-
-    const leftHand = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.054, 14, 12)),
-      skinMat,
-    );
-    leftHand.scale.set(0.95, 0.85, 1.18);
-    leftHand.position.set(0, -0.44, 0.02);
-    this.leftForearmGroup.add(leftHand);
-
-    // Articulated RIGHT ARM (-X in local coords -> holds Illuminated Photonics Tablet!)
-    this.rightArmGroup = new THREE.Group();
-    this.rightArmGroup.position.set(-0.295, 0.84, 0.02);
-    this.torsoGroup.add(this.rightArmGroup);
-
-    const rightUpperArm = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.068, 0.060, 0.43, 16)),
-      labCoatMat,
-    );
-    rightUpperArm.position.set(0, -0.215, 0);
-    rightUpperArm.castShadow = true;
-    this.rightArmGroup.add(rightUpperArm);
-
-    this.rightForearmGroup = new THREE.Group();
-    this.rightForearmGroup.position.set(0, -0.43, 0);
-    this.rightArmGroup.add(this.rightForearmGroup);
-
-    const rightForearm = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.058, 0.050, 0.37, 16)),
-      labCoatMat,
-    );
-    rightForearm.position.set(0, -0.185, 0);
-    rightForearm.castShadow = true;
-    this.rightForearmGroup.add(rightForearm);
-
-    const rightCuff = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.048, 0.048, 0.042, 14)),
-      turtleneckMat,
-    );
-    rightCuff.position.set(0, -0.38, 0);
-    this.rightForearmGroup.add(rightCuff);
-
-    const rightHand = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.054, 14, 12)),
-      skinMat,
-    );
-    rightHand.scale.set(0.95, 0.85, 1.18);
-    rightHand.position.set(0, -0.44, 0.02);
-    this.rightForearmGroup.add(rightHand);
-
-    // Illuminated Optical Diagnostics Tablet held cleanly by Right Hand
-    const tabletGroup = new THREE.Group();
-    tabletGroup.position.set(0.06, -0.47, 0.14);
-    tabletGroup.rotation.set(-0.55, 0.25, 0.08);
-    this.rightForearmGroup.add(tabletGroup);
-
-    const tabletChassis = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.32, 0.22, 0.022)),
-      shared.obsidianMat,
-    );
-    tabletGroup.add(tabletChassis);
-
-    this.tabletScreenMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#0e293b',
-        emissive: '#38bdf8',
-        emissiveIntensity: 0.95,
-        roughness: 0.2,
-        metalness: 0.1,
-      }),
-    );
-    const tabletScreen = new THREE.Mesh(
-      this.trackGeo(new THREE.PlaneGeometry(0.28, 0.175)),
-      this.tabletScreenMat,
-    );
-    tabletScreen.position.set(0, 0, 0.013);
-    tabletGroup.add(tabletScreen);
-
-    // Back glowing indicator stripe on tablet so camera sees glowing diagnostics too
-    const tabletBackBar = new THREE.Mesh(
-      this.trackGeo(new THREE.PlaneGeometry(0.22, 0.032)),
-      this.tabletScreenMat,
-    );
-    tabletBackBar.rotation.y = Math.PI;
-    tabletBackBar.position.set(0, 0.04, -0.013);
-    tabletGroup.add(tabletBackBar);
-
-    // =========================================================================
-    // 2. ILLUMINATED SPECTRAL BENCH CONSOLE & BRASS MICROMETER LENS MOUNT
-    // Mounted cleanly on the rear breadboard top (y = 1.74 local = 0.0 world)
-    // right in front of the Chief Optical Physicist!
-    // =========================================================================
-    const consoleGroup = new THREE.Group();
-    consoleGroup.position.set(-0.28, 1.74, 0.58);
-    consoleGroup.rotation.y = 0.08;
-    this.physicistRoot.add(consoleGroup);
-
-    const consoleBase = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.56, 0.16, 0.32)),
-      shared.obsidianMat,
-    );
-    consoleBase.position.set(0, 0.08, 0);
-    consoleBase.castShadow = true;
-    consoleBase.receiveShadow = true;
-    consoleGroup.add(consoleBase);
-
-    const consoleTrim = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.58, 0.024, 0.34)),
-      shared.brassMat,
-    );
-    consoleTrim.position.set(0, 0.168, 0);
-    consoleGroup.add(consoleTrim);
-
-    // Angled Illuminated Spectral Display Stand (visible to both physicist & camera!)
-    const displayStand = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.54, 0.32, 0.045)),
-      shared.obsidianMat,
-    );
-    displayStand.position.set(0, 0.35, 0.06);
-    displayStand.rotation.x = 0.28;
-    displayStand.castShadow = true;
-    consoleGroup.add(displayStand);
-
-    const displayFaceFront = new THREE.Mesh(
-      this.trackGeo(new THREE.PlaneGeometry(0.48, 0.24)),
-      this.trackMat(
-        new THREE.MeshBasicMaterial({
-          color: '#0c1b2c',
-        }),
-      ),
-    );
-    displayFaceFront.position.set(0, 0.355, 0.086);
-    displayFaceFront.rotation.x = 0.28;
-    consoleGroup.add(displayFaceFront);
-
-    this.consoleStatusMat = this.trackMat(
+    // Flush additive zero-index optical calibration ring under the goniometer
+    this.goniometerRingMat = this.trackMat(
       new THREE.MeshBasicMaterial({
         color: '#f5a623',
+        transparent: true,
+        opacity: 0.62,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
       }),
     );
-    const consoleTopBar = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.46, 0.026, 0.024)),
-      this.consoleStatusMat,
+    const gonioZeroHalo = new THREE.Mesh(
+      this.trackGeo(new THREE.RingGeometry(0.70, 0.745, 48)),
+      this.goniometerRingMat,
     );
-    consoleTopBar.position.set(0, 0.515, 0.105);
-    consoleGroup.add(consoleTopBar);
+    gonioZeroHalo.rotation.x = -Math.PI / 2;
+    gonioZeroHalo.position.set(PRISM_STAGE_X, 0.088, PRISM_STAGE_Z);
+    this.root.add(gonioZeroHalo);
 
-    // Brass Micrometer Lens Mount (bolted to breadboard right under physicist's left hand!)
-    const microGroup = new THREE.Group();
-    microGroup.position.set(0.32, 1.74, 0.56);
-    this.physicistRoot.add(microGroup);
+    // Tangent NEMA-23 Worm-Gear Stepper Drive Pod at (-0.96, 0, -0.02)
+    const wormPod = new THREE.Group();
+    wormPod.position.set(-0.96, 0, -0.02);
+    wormPod.rotation.y = -0.66;
+    this.root.add(wormPod);
 
-    const microFoot = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.28, 0.06, 0.28)),
+    const wormSaddle = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.32, 0.10, 0.28)),
       shared.obsidianMat,
     );
-    microFoot.position.set(0, 0.03, 0);
-    microFoot.castShadow = true;
-    microGroup.add(microFoot);
+    wormSaddle.position.set(0, 0.05, 0);
+    wormSaddle.castShadow = true;
+    wormPod.add(wormSaddle);
 
-    const microPost = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.032, 0.040, 0.42, 16)),
-      shared.titaniumMat,
+    const wormMotorBody = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.24, 0.21, 0.22)),
+      darkAnodizedMat,
     );
-    microPost.position.set(0, 0.26, 0);
-    microPost.castShadow = true;
-    microGroup.add(microPost);
+    wormMotorBody.position.set(-0.04, 0.205, 0);
+    wormMotorBody.castShadow = true;
+    wormPod.add(wormMotorBody);
 
-    const lensRing = new THREE.Mesh(
-      this.trackGeo(new THREE.TorusGeometry(0.155, 0.028, 14, 32)),
+    for (let f = 0; f < 3; f++) {
+      const fin = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.022, 0.225, 0.24)),
+        shared.titaniumMat,
+      );
+      fin.position.set(-0.11 + f * 0.055, 0.205, 0);
+      wormPod.add(fin);
+    }
+
+    const wormEndCap = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.072, 0.072, 0.04, 20)),
       shared.brassMat,
     );
-    lensRing.position.set(0, 0.54, 0);
-    lensRing.castShadow = true;
-    microGroup.add(lensRing);
+    wormEndCap.rotation.z = Math.PI / 2;
+    wormEndCap.position.set(-0.175, 0.22, 0);
+    wormPod.add(wormEndCap);
 
-    const collimatorLens = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.130, 0.130, 0.034, 24)),
-      crystalMat,
+    this.wormLedMat = this.trackMat(new THREE.MeshBasicMaterial({ color: '#f5a623' }));
+    const wormLedBar = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.14, 0.016, 0.026)),
+      this.wormLedMat,
     );
-    collimatorLens.rotation.x = Math.PI / 2;
-    collimatorLens.position.set(0, 0.54, 0);
-    microGroup.add(collimatorLens);
+    wormLedBar.position.set(-0.04, 0.318, 0.075);
+    wormPod.add(wormLedBar);
 
-    // Rotating Knurled Brass Micrometer Adjustment Drum
-    this.micrometerDrum = new THREE.Group();
-    this.micrometerDrum.position.set(0.19, 0.54, 0);
-    microGroup.add(this.micrometerDrum);
+    // Spinning brass worm-gear shaft engaging the goniometer outer teeth
+    this.wormDriveGroup = new THREE.Group();
+    this.wormDriveGroup.position.set(0.08, 0.25, 0);
+    wormPod.add(this.wormDriveGroup);
 
-    const drumShaft = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 14)),
+    const wormShaft = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.24, 14)),
       shared.titaniumMat,
     );
-    drumShaft.rotation.z = Math.PI / 2;
+    wormShaft.rotation.z = Math.PI / 2;
+    wormShaft.position.set(0.10, 0, 0);
+    this.wormDriveGroup.add(wormShaft);
+
+    const wormPinion = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.052, 0.052, 0.085, 16)),
+      shared.brassMat,
+    );
+    wormPinion.rotation.z = Math.PI / 2;
+    wormPinion.position.set(0.19, 0, 0);
+    this.wormDriveGroup.add(wormPinion);
+
+    const wormIndexRib = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.092, 0.112, 0.018)),
+      darkAnodizedMat,
+    );
+    wormIndexRib.position.set(0.19, 0, 0);
+    this.wormDriveGroup.add(wormIndexRib);
+
+    // =========================================================================
+    // 1B. ARTICULATED 3-AXIS BRASS/BLACK-ANODIZED MICROMETER ALIGNMENT ARM
+    // Anchored at (0.48, 0, -0.38) reaching cleanly toward the BK7 prism apex
+    // & rotary goniometer without obstructing any dispersion beam or specimen!
+    // =========================================================================
+    const armPedestalGroup = new THREE.Group();
+    armPedestalGroup.name = 'MicrometerAlignmentArm';
+    armPedestalGroup.position.set(ARM_BASE_X, 0, ARM_BASE_Z);
+    this.root.add(armPedestalGroup);
+
+    const pedPts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.24, 0.0),
+      new THREE.Vector2(0.24, 0.045),
+      new THREE.Vector2(0.195, 0.065),
+      new THREE.Vector2(0.195, 0.165),
+      new THREE.Vector2(0.168, 0.185),
+      new THREE.Vector2(0.168, 0.24),
+      new THREE.Vector2(0.0, 0.24),
+    ];
+    const armPedestal = new THREE.Mesh(
+      this.trackGeo(new THREE.LatheGeometry(pedPts, 36)),
+      shared.obsidianMat,
+    );
+    armPedestal.castShadow = true;
+    armPedestal.receiveShadow = true;
+    armPedestalGroup.add(armPedestal);
+
+    const pedBrassBand = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.204, 0.204, 0.036, 36)),
+      shared.brassMat,
+    );
+    pedBrassBand.position.y = 0.178;
+    armPedestalGroup.add(pedBrassBand);
+
+    this.armBaseHaloMat = this.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: '#f5a623',
+        transparent: true,
+        opacity: 0.65,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const armBaseHalo = new THREE.Mesh(
+      this.trackGeo(new THREE.RingGeometry(0.255, 0.285, 36)),
+      this.armBaseHaloMat,
+    );
+    armBaseHalo.rotation.x = -Math.PI / 2;
+    armBaseHalo.position.y = 0.015;
+    armPedestalGroup.add(armBaseHalo);
+
+    // 4 Instanced Brass M6 Flange Cap Bolts around pedestal
+    const m6BoltGeo = this.trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.022, 10));
+    const pedBolts = new THREE.InstancedMesh(m6BoltGeo, shared.brassMat, 4);
+    for (let b = 0; b < 4; b++) {
+      const a = (b / 4) * Math.PI * 2 + Math.PI / 4;
+      tmpM.makeTranslation(Math.cos(a) * 0.212, 0.052, Math.sin(a) * 0.212);
+      pedBolts.setMatrixAt(b, tmpM);
+    }
+    pedBolts.instanceMatrix.needsUpdate = true;
+    armPedestalGroup.add(pedBolts);
+
+    // Shoulder Azimuth Turret (pivots smoothly in Y)
+    this.armYawGroup = new THREE.Group();
+    this.armYawGroup.position.set(0, 0.24, 0);
+    armPedestalGroup.add(this.armYawGroup);
+
+    const yokeBase = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.20, 0.05, 0.20)),
+      darkAnodizedMat,
+    );
+    yokeBase.position.y = 0.025;
+    this.armYawGroup.add(yokeBase);
+
+    for (const side of [-1, 1]) {
+      const cheek = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.16, 0.20, 0.036)),
+        shared.obsidianMat,
+      );
+      cheek.position.set(0, 0.125, side * 0.088);
+      cheek.castShadow = true;
+      this.armYawGroup.add(cheek);
+
+      const shoulderCap = new THREE.Mesh(
+        this.trackGeo(new THREE.CylinderGeometry(0.054, 0.054, 0.032, 20)),
+        shared.brassMat,
+      );
+      shoulderCap.rotation.x = Math.PI / 2;
+      shoulderCap.position.set(0, 0.16, side * 0.114);
+      this.armYawGroup.add(shoulderCap);
+    }
+
+    // Lower Twin-Spar Articulated Boom (hinged at shoulder local y = 0.16 -> world y = 0.40)
+    this.armLowerGroup = new THREE.Group();
+    this.armLowerGroup.position.set(0, 0.16, 0);
+    this.armYawGroup.add(this.armLowerGroup);
+
+    for (const side of [-1, 1]) {
+      const spar = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.58, 0.052, 0.026)),
+        shared.obsidianMat,
+      );
+      spar.position.set(0.28, 0, side * 0.056);
+      spar.castShadow = true;
+      this.armLowerGroup.add(spar);
+    }
+
+    // Brushed-titanium truss crossbars + rear harmonic servo counterbalance
+    for (const bx of [0.16, 0.40]) {
+      const brace = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.044, 0.044, 0.11)),
+        shared.titaniumMat,
+      );
+      brace.position.set(bx, 0, 0);
+      this.armLowerGroup.add(brace);
+    }
+
+    const shoulderServo = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.056, 0.056, 0.12, 20)),
+      darkAnodizedMat,
+    );
+    shoulderServo.rotation.z = Math.PI / 2;
+    shoulderServo.position.set(-0.08, 0, 0);
+    this.armLowerGroup.add(shoulderServo);
+
+    // Parallel champagne-brass linear micrometer lead-screw along lower boom spine
+    this.armLeadScrew = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.015, 0.015, 0.48, 12)),
+      shared.brassMat,
+    );
+    this.armLeadScrew.rotation.z = Math.PI / 2;
+    this.armLeadScrew.position.set(0.27, 0.044, 0);
+    this.armLowerGroup.add(this.armLeadScrew);
+
+    const screwCollar = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.065, 16)),
+      aluminumMat,
+    );
+    screwCollar.rotation.z = Math.PI / 2;
+    screwCollar.position.set(0.28, 0.044, 0);
+    this.armLowerGroup.add(screwCollar);
+
+    // Elbow Rotary Harmonic-Drive Joint at local (0.56, 0, 0)
+    this.armElbowGroup = new THREE.Group();
+    this.armElbowGroup.position.set(0.56, 0, 0);
+    this.armLowerGroup.add(this.armElbowGroup);
+
+    const elbowHousing = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.068, 0.068, 0.155, 24)),
+      darkAnodizedMat,
+    );
+    elbowHousing.rotation.x = Math.PI / 2;
+    elbowHousing.castShadow = true;
+    this.armElbowGroup.add(elbowHousing);
+
+    this.armStatusLedMat = this.trackMat(new THREE.MeshBasicMaterial({ color: '#f5a623' }));
+    for (const side of [-1, 1]) {
+      const encoderCap = new THREE.Mesh(
+        this.trackGeo(new THREE.CylinderGeometry(0.046, 0.046, 0.022, 20)),
+        shared.brassMat,
+      );
+      encoderCap.rotation.x = Math.PI / 2;
+      encoderCap.position.set(0, 0, side * 0.084);
+      this.armElbowGroup.add(encoderCap);
+
+      const ledRing = new THREE.Mesh(
+        this.trackGeo(new THREE.TorusGeometry(0.058, 0.008, 8, 24)),
+        this.armStatusLedMat,
+      );
+      ledRing.position.set(0, 0, side * 0.079);
+      this.armElbowGroup.add(ledRing);
+    }
+
+    // Tapered Brushed-Titanium & Obsidian Upper Optical Boom (length 0.44)
+    const upperBoom = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.44, 0.048, 0.062)),
+      shared.titaniumMat,
+    );
+    upperBoom.position.set(0.22, 0, 0);
+    upperBoom.castShadow = true;
+    this.armElbowGroup.add(upperBoom);
+
+    for (const cx of [0.13, 0.32]) {
+      const collar = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.032, 0.060, 0.074)),
+        shared.brassMat,
+      );
+      collar.position.set(cx, 0, 0);
+      this.armElbowGroup.add(collar);
+    }
+
+    // Wrist 2-Axis Micrometer Alignment Head & Collimator Objective at local (0.44, 0, 0)
+    this.armWristGroup = new THREE.Group();
+    this.armWristGroup.position.set(0.44, 0, 0);
+    this.armElbowGroup.add(this.armWristGroup);
+
+    const wristChassis = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.15, 0.125, 0.145)),
+      shared.obsidianMat,
+    );
+    wristChassis.position.set(0.04, 0, 0);
+    wristChassis.castShadow = true;
+    this.armWristGroup.add(wristChassis);
+
+    const wristLed = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.09, 0.016, 0.022)),
+      this.armStatusLedMat,
+    );
+    wristLed.position.set(0.04, 0.070, 0);
+    this.armWristGroup.add(wristLed);
+
+    // Precision Optical Alignment Collimator Barrel protruding along +X toward BK7 Prism
+    const colBarrel = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.044, 0.052, 0.14, 24)),
+      darkAnodizedMat,
+    );
+    colBarrel.rotation.z = Math.PI / 2;
+    colBarrel.position.set(0.15, -0.008, 0);
+    this.armWristGroup.add(colBarrel);
+
+    const colBrassRing = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.056, 0.056, 0.032, 24)),
+      shared.brassMat,
+    );
+    colBrassRing.rotation.z = Math.PI / 2;
+    colBrassRing.position.set(0.175, -0.008, 0);
+    this.armWristGroup.add(colBrassRing);
+
+    const colLens = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.018, 20)),
+      crystalMat,
+    );
+    colLens.rotation.z = Math.PI / 2;
+    colLens.position.set(0.222, -0.008, 0);
+    this.armWristGroup.add(colLens);
+
+    // Spinning Knurled Champagne-Brass Micrometer Vernier Drum on Side of Wrist Head
+    this.micrometerDrum = new THREE.Group();
+    this.micrometerDrum.position.set(0.04, 0, 0.095);
+    this.armWristGroup.add(this.micrometerDrum);
+
+    const drumShaft = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.08, 12)),
+      shared.titaniumMat,
+    );
+    drumShaft.rotation.x = Math.PI / 2;
     this.micrometerDrum.add(drumShaft);
 
     const drumKnob = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.046, 0.046, 0.095, 18)),
+      this.trackGeo(new THREE.CylinderGeometry(0.044, 0.044, 0.078, 20)),
       shared.brassMat,
     );
-    drumKnob.rotation.z = Math.PI / 2;
-    drumKnob.position.set(0.075, 0, 0);
+    drumKnob.rotation.x = Math.PI / 2;
+    drumKnob.position.set(0, 0, 0.048);
     this.micrometerDrum.add(drumKnob);
 
-    const drumIndexRing = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.018, 0.098, 0.018)),
-      shared.obsidianMat,
+    const drumIndexVane = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.016, 0.094, 0.018)),
+      darkAnodizedMat,
     );
-    drumIndexRing.position.set(0.075, 0, 0);
-    this.micrometerDrum.add(drumIndexRing);
+    drumIndexVane.position.set(0, 0, 0.052);
+    this.micrometerDrum.add(drumIndexVane);
 
-    // Crisp Alignment Pilot Beam from Micrometer Lens Mount forward onto main Prism optical bench
+    // Delicate Calibration Alignment Pilot Laser Beam shooting from Objective Lens to BK7 Prism
     this.pilotBeamMat = this.trackMat(
       new THREE.MeshBasicMaterial({
         color: '#f5a623',
         transparent: true,
-        opacity: 0.38,
+        opacity: 0.36,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
@@ -891,37 +641,301 @@ export class LivingOpticsWorld {
       new THREE.MeshBasicMaterial({
         color: '#fff4d6',
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.80,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
     );
-    const pilotLength = 3.05;
-    const pilotGroup = new THREE.Group();
-    pilotGroup.position.set(0, 0.54, 0.02);
-    pilotGroup.rotation.y = 0.16;
-    pilotGroup.rotation.x = -0.10;
-    microGroup.add(pilotGroup);
-
+    const pilotLength = 0.44;
     const pilotSheath = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.020, 0.020, pilotLength, 10, 1, true)),
+      this.trackGeo(new THREE.CylinderGeometry(0.016, 0.016, pilotLength, 10, 1, true)),
       this.pilotBeamMat,
     );
-    pilotSheath.rotation.x = Math.PI / 2;
-    pilotSheath.position.set(0, 0, pilotLength * 0.5);
-    pilotGroup.add(pilotSheath);
+    pilotSheath.rotation.z = Math.PI / 2;
+    pilotSheath.position.set(0.22 + pilotLength * 0.5, -0.008, 0);
+    this.armWristGroup.add(pilotSheath);
 
     const pilotCore = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.007, 0.007, pilotLength, 8, 1, true)),
+      this.trackGeo(new THREE.CylinderGeometry(0.0055, 0.0055, pilotLength, 8, 1, true)),
       this.pilotBeamCoreMat,
     );
-    pilotCore.rotation.x = Math.PI / 2;
-    pilotCore.position.set(0, 0, pilotLength * 0.5);
-    pilotGroup.add(pilotCore);
+    pilotCore.rotation.z = Math.PI / 2;
+    pilotCore.position.set(0.22 + pilotLength * 0.5, -0.008, 0);
+    this.armWristGroup.add(pilotCore);
 
     // =========================================================================
-    // 3. FOREGROUND MULTI-WAVELENGTH DISPERSION LASER, ROBOTIC BEAM-SPLITTER
-    //    TURRET, 5-BAND RAINBOW RAYS & GLOWING SPECTROMETER DETECTOR TARGET
+    // 2A. RAIL-MOUNTED 7-BAND SPECTRAL PHOTOMETER DETECTOR CARRIAGE
+    // Precision dual-rod linear actuator rail mounted directly in front of the
+    // Frosted Calibration Target Screen (2.08, 0, 0.72), rotation.y = -0.34,
+    // gliding automatically across the 7-band Cauchy rainbow dispersion fan!
+    // =========================================================================
+    const mainRailFrame = new THREE.Group();
+    mainRailFrame.name = 'SpectralPhotometerRail';
+    mainRailFrame.position.set(2.08, 0, 0.72);
+    mainRailFrame.rotation.y = -0.34;
+    this.root.add(mainRailFrame);
+
+    const railOffsetX = -0.26;
+    const railBase = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.16, 0.062, 1.14)),
+      shared.obsidianMat,
+    );
+    railBase.position.set(railOffsetX, 0.031, -0.04);
+    railBase.castShadow = true;
+    railBase.receiveShadow = true;
+    mainRailFrame.add(railBase);
+
+    const railScaleTrim = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.022, 0.014, 1.08)),
+      shared.brassMat,
+    );
+    railScaleTrim.position.set(railOffsetX - 0.072, 0.065, -0.04);
+    mainRailFrame.add(railScaleTrim);
+
+    // Twin Precision Ground Brushed-Titanium Linear Guide Rods
+    const rodGeo = this.trackGeo(new THREE.CylinderGeometry(0.014, 0.014, 1.06, 14));
+    rodGeo.rotateX(Math.PI / 2);
+    for (const dx of [-0.046, 0.046]) {
+      const rod = new THREE.Mesh(rodGeo, aluminumMat);
+      rod.position.set(railOffsetX + dx, 0.096, -0.04);
+      mainRailFrame.add(rod);
+    }
+
+    // Actively Rotating Champagne-Brass ACME Lead-Screw
+    this.mainLeadScrew = new THREE.Group();
+    this.mainLeadScrew.position.set(railOffsetX, 0.088, -0.04);
+    mainRailFrame.add(this.mainLeadScrew);
+
+    const screwShaft = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 1.06, 12)),
+      shared.brassMat,
+    );
+    screwShaft.rotation.x = Math.PI / 2;
+    this.mainLeadScrew.add(screwShaft);
+
+    for (const sz of [-0.34, 0.0, 0.34]) {
+      const indexTab = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.034, 0.010, 0.018)),
+        darkAnodizedMat,
+      );
+      indexTab.position.set(0, 0, sz);
+      this.mainLeadScrew.add(indexTab);
+    }
+
+    // Front & Rear End-Block Pillows + Rear Stepper Drive Motor
+    const endBlockGeo = this.trackGeo(new THREE.BoxGeometry(0.18, 0.135, 0.075));
+    for (const ez of [-0.57, 0.49]) {
+      const block = new THREE.Mesh(endBlockGeo, shared.obsidianMat);
+      block.position.set(railOffsetX, 0.068, ez);
+      block.castShadow = true;
+      mainRailFrame.add(block);
+    }
+
+    const railStepper = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.15, 0.15, 0.13)),
+      darkAnodizedMat,
+    );
+    railStepper.position.set(railOffsetX, 0.082, -0.665);
+    railStepper.castShadow = true;
+    mainRailFrame.add(railStepper);
+
+    const railStepperCap = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.048, 0.048, 0.024, 16)),
+      shared.brassMat,
+    );
+    railStepperCap.rotation.x = Math.PI / 2;
+    railStepperCap.position.set(railOffsetX, 0.088, -0.735);
+    mainRailFrame.add(railStepperCap);
+
+    this.mainStepperLedMat = this.trackMat(new THREE.MeshBasicMaterial({ color: '#38bdf8' }));
+    const railStepperLed = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.07, 0.014, 0.02)),
+      this.mainStepperLedMat,
+    );
+    railStepperLed.position.set(railOffsetX, 0.162, -0.665);
+    mainRailFrame.add(railStepperLed);
+
+    // Gliding Motorized Photometer Detector Carriage
+    this.mainCarriageGroup = new THREE.Group();
+    this.mainCarriageGroup.name = 'SpectralPhotometerCarriage';
+    this.mainCarriageGroup.position.set(railOffsetX, 0, -0.04);
+    mainRailFrame.add(this.mainCarriageGroup);
+
+    const carriageSaddle = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.175, 0.068, 0.185)),
+      shared.obsidianMat,
+    );
+    carriageSaddle.position.set(0, 0.104, 0);
+    carriageSaddle.castShadow = true;
+    this.mainCarriageGroup.add(carriageSaddle);
+
+    // Twin Brass Linear Bearing Bushings wrapping the Titanium Guide Rods
+    const bushingGeo = this.trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.205, 14));
+    bushingGeo.rotateX(Math.PI / 2);
+    for (const dx of [-0.046, 0.046]) {
+      const bushing = new THREE.Mesh(bushingGeo, shared.brassMat);
+      bushing.position.set(dx, 0.096, 0);
+      this.mainCarriageGroup.add(bushing);
+    }
+
+    // Slender Brushed-Titanium & Obsidian Optical Sensor Mast (preserves clear view of frosted target!)
+    const sensorMast = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.076, 0.68, 0.082)),
+      shared.titaniumMat,
+    );
+    sensorMast.position.set(0.01, 0.47, 0);
+    sensorMast.castShadow = true;
+    this.mainCarriageGroup.add(sensorMast);
+
+    const mastSpine = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.090, 0.62, 0.032)),
+      darkAnodizedMat,
+    );
+    mastSpine.position.set(0.01, 0.47, 0);
+    this.mainCarriageGroup.add(mastSpine);
+
+    // Photodiode Entrance Slit & Collimating Sensor Head at y = 0.88 (aligned with Cauchy fan!)
+    const sensorHead = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.145, 0.21, 0.135)),
+      shared.obsidianMat,
+    );
+    sensorHead.position.set(0.0, 0.88, 0);
+    sensorHead.castShadow = true;
+    this.mainCarriageGroup.add(sensorHead);
+
+    const apertureBezel = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.056, 0.064, 0.055, 24)),
+      shared.brassMat,
+    );
+    apertureBezel.rotation.z = Math.PI / 2;
+    apertureBezel.position.set(-0.088, 0.88, 0);
+    this.mainCarriageGroup.add(apertureBezel);
+
+    this.mainApertureMat = this.trackMat(new THREE.MeshBasicMaterial({ color: '#34d399' }));
+    const apertureSlit = new THREE.Mesh(
+      this.trackGeo(new THREE.PlaneGeometry(0.022, 0.082)),
+      this.mainApertureMat,
+    );
+    apertureSlit.rotation.y = -Math.PI / 2;
+    apertureSlit.position.set(-0.118, 0.88, 0);
+    this.mainCarriageGroup.add(apertureSlit);
+
+    // Delicate Laser Cursor Readout Beam projecting backward onto the Frosted Target Plate
+    this.mainCursorBeamMat = this.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: '#34d399',
+        transparent: true,
+        opacity: 0.68,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    const cursorBeam = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.006, 0.006, 0.22, 8, 1, true)),
+      this.mainCursorBeamMat,
+    );
+    cursorBeam.rotation.z = Math.PI / 2;
+    cursorBeam.position.set(0.15, 0.88, 0);
+    this.mainCarriageGroup.add(cursorBeam);
+
+    // 7-Band Live Glowing Wavelength Lock LED Hood atop the Photometer Carriage
+    const ledHood = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.105, 0.056, 0.36)),
+      darkAnodizedMat,
+    );
+    ledHood.position.set(-0.005, 1.022, 0);
+    this.mainCarriageGroup.add(ledHood);
+
+    const ledHoodTrim = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.112, 0.012, 0.368)),
+      shared.brassMat,
+    );
+    ledHoodTrim.position.set(-0.005, 1.055, 0);
+    this.mainCarriageGroup.add(ledHoodTrim);
+
+    const ledGeo7 = this.trackGeo(new THREE.BoxGeometry(0.052, 0.032, 0.034));
+    for (let i = 0; i < SPECTRAL_BANDS_7.length; i++) {
+      const b = SPECTRAL_BANDS_7[i];
+      const ledMat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: b.hex,
+        }),
+      );
+      const ledMesh = new THREE.Mesh(ledGeo7, ledMat);
+      ledMesh.position.set(-0.046, 1.032, b.bandPos * 0.142);
+      this.mainCarriageGroup.add(ledMesh);
+      this.mainLeds.push({
+        bandPos: b.bandPos,
+        color: new THREE.Color(b.hex),
+        mat: ledMat,
+      });
+    }
+
+    // =========================================================================
+    // 3. COMPACT REAR-LEFT BENCHTOP SPECTRAL TELEMETRY CONSOLE (NON-HUMAN)
+    // Sleek low-profile Zeiss instrument bolted on rear breadboard at
+    // (-2.18, 0, -1.82) showing live 5-channel spectral analyzer bars.
+    // =========================================================================
+    const consoleGroup = new THREE.Group();
+    consoleGroup.name = 'BenchtopSpectralTelemetryUnit';
+    consoleGroup.position.set(-2.18, 0, -1.82);
+    consoleGroup.rotation.y = 0.38;
+    this.root.add(consoleGroup);
+
+    const consoleBase = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.68, 0.16, 0.34)),
+      shared.obsidianMat,
+    );
+    consoleBase.position.set(0, 0.08, 0);
+    consoleBase.castShadow = true;
+    consoleBase.receiveShadow = true;
+    consoleGroup.add(consoleBase);
+
+    const consoleTrim = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.70, 0.022, 0.36)),
+      shared.brassMat,
+    );
+    consoleTrim.position.set(0, 0.168, 0);
+    consoleGroup.add(consoleTrim);
+
+    // Twin Precision Knurled Brass Calibration Knobs on Telemetry Unit Front Apron
+    const knobGeo = this.trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.036, 16));
+    knobGeo.rotateX(Math.PI / 2);
+    for (const kx of [-0.24, 0.24]) {
+      const knob = new THREE.Mesh(knobGeo, shared.brassMat);
+      knob.position.set(kx, 0.085, 0.185);
+      consoleGroup.add(knob);
+    }
+
+    // Angled Illuminated Spectral Display Hood
+    const displayStand = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.60, 0.32, 0.05)),
+      shared.obsidianMat,
+    );
+    displayStand.position.set(0, 0.34, 0.02);
+    displayStand.rotation.x = -0.22;
+    displayStand.castShadow = true;
+    consoleGroup.add(displayStand);
+
+    const displayFaceFront = new THREE.Mesh(
+      this.trackGeo(new THREE.PlaneGeometry(0.52, 0.24)),
+      this.trackMat(new THREE.MeshBasicMaterial({ color: '#0b1726' })),
+    );
+    displayFaceFront.position.set(0, 0.344, 0.048);
+    displayFaceFront.rotation.x = -0.22;
+    consoleGroup.add(displayFaceFront);
+
+    this.consoleStatusMat = this.trackMat(new THREE.MeshBasicMaterial({ color: '#f5a623' }));
+    const consoleTopBar = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.50, 0.024, 0.024)),
+      this.consoleStatusMat,
+    );
+    consoleTopBar.position.set(0, 0.505, -0.01);
+    consoleGroup.add(consoleTopBar);
+
+    // =========================================================================
+    // 2B. FOREGROUND MULTI-WAVELENGTH DISPERSION LASER, MOTORIZED BEAM-SPLITTER
+    //     TURRET, 5-BAND RAINBOW RAYS & LINEAR-RAIL SPECTROMETER CARRIAGE
     // =========================================================================
     const foreRail = new THREE.Mesh(
       this.trackGeo(new THREE.BoxGeometry(3.96, 0.055, 0.30)),
@@ -939,7 +953,7 @@ export class LivingOpticsWorld {
     foreRailTrim.position.set(0.36, 0.058, BEAM_Z + 0.13);
     this.root.add(foreRailTrim);
 
-    // 3A. Precision Brushed-Aluminum Dispersion Laser Emitter at (-1.38, 0, 1.46)
+    // Precision Brushed-Aluminum Dispersion Laser Emitter at (-1.38, 0, 1.46)
     const laserGroup = new THREE.Group();
     laserGroup.position.set(-1.38, 0, BEAM_Z);
     this.root.add(laserGroup);
@@ -969,7 +983,6 @@ export class LivingOpticsWorld {
     laserBody.castShadow = true;
     laserGroup.add(laserBody);
 
-    // Cooling fins + brass collimation collar
     for (let f = 0; f < 3; f++) {
       const fin = new THREE.Mesh(
         this.trackGeo(new THREE.CylinderGeometry(0.152, 0.152, 0.026, 24)),
@@ -1004,7 +1017,7 @@ export class LivingOpticsWorld {
     laserAperture.position.set(0.382, BEAM_Y, 0);
     laserGroup.add(laserAperture);
 
-    // 3B. Crisp Coherent Ruby/White Input Beam from Emitter (-1.00) -> Turret (+0.20)
+    // Coherent Ruby/White Input Beam from Emitter (-1.00) -> Turret (+0.20)
     const inputLen = BEAM_ORIGIN_X - -1.00;
     this.inputBeamCoreMat = this.trackMat(
       new THREE.MeshBasicMaterial({
@@ -1058,7 +1071,7 @@ export class LivingOpticsWorld {
       this.inputPulseMeshes.push(p);
     }
 
-    // 3C. Motorized Robotic Beam-Splitter / Crystal Prism Turret at (+0.18, 0, 1.46)
+    // Motorized Robotic Beam-Splitter / Crystal Prism Turret at (+0.18, 0, 1.46)
     const turretBaseGroup = new THREE.Group();
     turretBaseGroup.position.set(0.18, 0, BEAM_Z);
     this.root.add(turretBaseGroup);
@@ -1096,7 +1109,6 @@ export class LivingOpticsWorld {
     turretStatusHalo.position.set(0, 0.026, 0);
     turretBaseGroup.add(turretStatusHalo);
 
-    // Motorized rotating gimbal yoke + faceted crystal prism
     this.turretHeadGroup = new THREE.Group();
     this.turretHeadGroup.position.set(0, 0.21, 0);
     turretBaseGroup.add(this.turretHeadGroup);
@@ -1133,7 +1145,6 @@ export class LivingOpticsWorld {
     yokeBridge.position.set(0, 0.35, 0);
     this.turretHeadGroup.add(yokeBridge);
 
-    // Faceted Crystal Dispersion Prism inside motorized gimbal
     this.turretCrystalMesh = new THREE.Mesh(
       this.trackGeo(new THREE.CylinderGeometry(0.155, 0.155, 0.32, 3)),
       crystalMat,
@@ -1156,16 +1167,16 @@ export class LivingOpticsWorld {
     crystalCore.position.set(0, 0.25, 0);
     this.turretHeadGroup.add(crystalCore);
 
-    // 3D. Glowing Spectrometer Detector Target at (+2.16, 0, 1.46)
+    // Foreground Linear-Rail Spectral Photometer Detector Station at (+2.18, 0, 1.46)
     const detectorGroup = new THREE.Group();
     detectorGroup.position.set(DETECTOR_X + 0.06, 0, BEAM_Z);
     this.root.add(detectorGroup);
 
     const detFoot = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.32, 0.09, 0.72)),
+      this.trackGeo(new THREE.BoxGeometry(0.42, 0.09, 0.96)),
       shared.obsidianMat,
     );
-    detFoot.position.set(0, 0.09, 0);
+    detFoot.position.set(-0.04, 0.09, 0);
     detFoot.castShadow = true;
     detectorGroup.add(detFoot);
 
@@ -1192,6 +1203,61 @@ export class LivingOpticsWorld {
     detRecess.position.set(-0.092, 0.46, 0);
     detectorGroup.add(detRecess);
 
+    // Twin Foreground Linear Rail Rods + Rotating Brass Lead-Screw across Spectrometer Front
+    const foreRodGeo = this.trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.86, 12));
+    foreRodGeo.rotateX(Math.PI / 2);
+    for (const ry of [0.165, 0.745]) {
+      const fRod = new THREE.Mesh(foreRodGeo, aluminumMat);
+      fRod.position.set(-0.155, ry, 0);
+      detectorGroup.add(fRod);
+    }
+
+    this.foreLeadScrew = new THREE.Group();
+    this.foreLeadScrew.position.set(-0.195, 0.155, 0);
+    detectorGroup.add(this.foreLeadScrew);
+
+    const foreScrewRod = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.011, 0.011, 0.86, 12)),
+      shared.brassMat,
+    );
+    foreScrewRod.rotation.x = Math.PI / 2;
+    this.foreLeadScrew.add(foreScrewRod);
+
+    const foreScrewTab = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.028, 0.008, 0.016)),
+      darkAnodizedMat,
+    );
+    this.foreLeadScrew.add(foreScrewTab);
+
+    // Gliding 5-Band Optical Photometer Sensor Carriage on Foreground Rail
+    this.foreCarriageGroup = new THREE.Group();
+    this.foreCarriageGroup.position.set(-0.155, 0.46, 0);
+    detectorGroup.add(this.foreCarriageGroup);
+
+    const foreSlideFrame = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.068, 0.62, 0.092)),
+      darkAnodizedMat,
+    );
+    this.foreCarriageGroup.add(foreSlideFrame);
+
+    for (const by of [-0.295, 0.285]) {
+      const collar = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.082, 0.044, 0.115)),
+        shared.brassMat,
+      );
+      collar.position.set(0, by, 0);
+      this.foreCarriageGroup.add(collar);
+    }
+
+    this.foreApertureMat = this.trackMat(new THREE.MeshBasicMaterial({ color: '#34d399' }));
+    const foreSlit = new THREE.Mesh(
+      this.trackGeo(new THREE.PlaneGeometry(0.024, 0.40)),
+      this.foreApertureMat,
+    );
+    foreSlit.rotation.y = -Math.PI / 2;
+    foreSlit.position.set(-0.038, 0, 0);
+    this.foreCarriageGroup.add(foreSlit);
+
     this.detectorApertureGlowMat = this.trackMat(
       new THREE.MeshBasicMaterial({
         color: '#38bdf8',
@@ -1212,7 +1278,7 @@ export class LivingOpticsWorld {
 
     // Emerald Optical Coherence Crown Ring above Spectrometer Detector
     this.detectorCrownGroup = new THREE.Group();
-    this.detectorCrownGroup.position.set(0.0, 0.89, 0);
+    this.detectorCrownGroup.position.set(0.0, 0.92, 0);
     detectorGroup.add(this.detectorCrownGroup);
 
     this.detectorCrownMat = this.trackMat(
@@ -1239,8 +1305,7 @@ export class LivingOpticsWorld {
     crownInner.position.y = 0.04;
     this.detectorCrownGroup.add(crownInner);
 
-    // 3E. 5-Band Vibrant Rainbow Dispersion Rays (Turret -> Spectrometer Detector)
-    // + matched glowing Photodiode Bars on Detector + matching Console Spectrum Bars!
+    // 5-Band Vibrant Rainbow Dispersion Rays + Detector Photodiodes + 5 Lock LEDs + Console Bars
     const rayCoreGeo = this.trackGeo(new THREE.CylinderGeometry(0.013, 0.013, 1.0, 8, 1, true));
     rayCoreGeo.rotateZ(Math.PI / 2);
     rayCoreGeo.translate(0.5, 0, 0);
@@ -1250,7 +1315,8 @@ export class LivingOpticsWorld {
     raySheathGeo.translate(0.5, 0, 0);
 
     const detBarGeo = this.trackGeo(new THREE.BoxGeometry(0.026, 0.38, 0.072));
-    const consoleBarGeo = this.trackGeo(new THREE.BoxGeometry(0.058, 0.16, 0.018));
+    const foreLedGeo = this.trackGeo(new THREE.BoxGeometry(0.054, 0.032, 0.072));
+    const consoleBarGeo = this.trackGeo(new THREE.BoxGeometry(0.062, 0.16, 0.018));
 
     for (let i = 0; i < SPECTRAL_BANDS_5.length; i++) {
       const band = SPECTRAL_BANDS_5[i];
@@ -1276,10 +1342,8 @@ export class LivingOpticsWorld {
           depthWrite: false,
         }),
       );
-      const coreMesh = new THREE.Mesh(rayCoreGeo, coreMat);
-      const sheathMesh = new THREE.Mesh(raySheathGeo, sheathMat);
-      pivot.add(coreMesh);
-      pivot.add(sheathMesh);
+      pivot.add(new THREE.Mesh(rayCoreGeo, coreMat));
+      pivot.add(new THREE.Mesh(raySheathGeo, sheathMat));
 
       const pMat = this.trackMat(
         new THREE.MeshBasicMaterial({
@@ -1294,33 +1358,34 @@ export class LivingOpticsWorld {
       pMesh.scale.set(1.6, 0.72, 0.72);
       pivot.add(pMesh);
 
-      // Photodiode sensor channel on Spectrometer Detector face
       const detBarMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
+        new THREE.MeshBasicMaterial({
           color: band.hex,
-          emissive: band.hex,
-          emissiveIntensity: 1.15,
-          roughness: 0.25,
-          metalness: 0.2,
         }),
       );
       const detBar = new THREE.Mesh(detBarGeo, detBarMat);
       detBar.position.set(-0.096, 0.46 + band.spreadNorm * 0.04, band.spreadNorm * 0.31);
       detectorGroup.add(detBar);
 
-      // Matched Illuminated Console Spectral Analyzer Bar
-      const cBarMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
+      // Top-mounted 5-Channel Wavelength Lock LED Strip on Foreground Spectrometer
+      const foreLedMat = this.trackMat(
+        new THREE.MeshBasicMaterial({
           color: band.hex,
-          emissive: band.hex,
-          emissiveIntensity: 1.2,
-          roughness: 0.3,
-          metalness: 0.1,
+        }),
+      );
+      const foreLed = new THREE.Mesh(foreLedGeo, foreLedMat);
+      foreLed.position.set(-0.045, 0.805, band.spreadNorm * 0.31);
+      detectorGroup.add(foreLed);
+
+      // Matched Illuminated Console Spectral Analyzer Bar (on Rear-Left Telemetry Unit)
+      const cBarMat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: band.hex,
         }),
       );
       const cBar = new THREE.Mesh(consoleBarGeo, cBarMat);
-      cBar.position.set(band.spreadNorm * 0.17, 0.34, 0.098);
-      cBar.rotation.x = 0.28;
+      cBar.position.set(band.spreadNorm * 0.18, 0.34, 0.058);
+      cBar.rotation.x = -0.22;
       consoleGroup.add(cBar);
 
       this.spectralRays.push({
@@ -1332,8 +1397,10 @@ export class LivingOpticsWorld {
         pulseMesh: pMesh,
         pulseMat: pMat,
         detectorBarMat: detBarMat,
+        foreLedMat,
         consoleBarMesh: cBar,
         consoleBarMat: cBarMat,
+        baseColor: new THREE.Color(band.hex),
         baseHex: band.hex,
       });
     }
@@ -1398,7 +1465,6 @@ export class LivingOpticsWorld {
     this.causticVernierRing.position.y = 0.006;
     this.causticFocalGroup.add(this.causticVernierRing);
 
-    // Secondary Coherence Calibration Halo on the main Zeiss Prism caustic zone
     this.benchCoherenceMat = this.trackMat(
       new THREE.MeshBasicMaterial({
         color: '#38bdf8',
@@ -1418,7 +1484,22 @@ export class LivingOpticsWorld {
     this.root.add(this.benchCoherenceRing);
 
     // Apply initial pose cleanly for frame 0
-    this.applyRigTransforms(0, initTargets, 0.5, 0, 0);
+    this.applyRigTransforms(0, initTargets, 0.5, 0);
+  }
+
+  public syncOpticsParams(params: LivingOpticsSyncParams): void {
+    this.incidentDeg = Number.isFinite(params.incidentDeg)
+      ? Math.max(10, Math.min(78, params.incidentDeg))
+      : 48;
+    this.prismApexDeg = Number.isFinite(params.prismApexDeg)
+      ? Math.max(25, Math.min(75, params.prismApexDeg))
+      : 60;
+    this.dispersionSpreadNorm = Number.isFinite(params.dispersionSpreadNorm)
+      ? Math.max(0.15, Math.min(1.0, params.dispersionSpreadNorm))
+      : 0.48;
+    this.tirRatio = Number.isFinite(params.tirRatio)
+      ? Math.max(0, Math.min(1, params.tirRatio))
+      : 0;
   }
 
   public setPhase(phaseId: OpticsActivityPhaseId, snapImmediately = false): void {
@@ -1427,7 +1508,7 @@ export class LivingOpticsWorld {
     if (snapImmediately) {
       const targets = getOpticsPhaseSpec(phaseId).targets;
       this.smoothed = { ...targets };
-      this.applyRigTransforms(0, targets, 0.72, 0.15, 0.35);
+      this.applyRigTransforms(0, targets, 0.72, 0.35);
     }
   }
 
@@ -1443,6 +1524,20 @@ export class LivingOpticsWorld {
     return this.smoothed.coherenceLock;
   }
 
+  /**
+   * Subtle physical rotary micro-index offset for the BK7 glass prism & brass dial,
+   * synchronized with both the incident angle and active Living Lab phase while
+   * keeping entry/exit optical faces locked cleanly to the Cauchy beam bundle.
+   */
+  public getGoniometerMicroIndexRad(): number {
+    const incidentNorm = (this.incidentDeg - 48) / 30;
+    return this.smoothed.goniometerIndexRad * 0.065 + incidentNorm * 0.032;
+  }
+
+  public getCarriageNormalizedPos(): number {
+    return this.currentCarriageNorm;
+  }
+
   public update(dt: number, elapsedSec: number): void {
     const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.05, dt) : 0;
     this.phaseElapsedSec += safeDt;
@@ -1452,6 +1547,26 @@ export class LivingOpticsWorld {
     const dampSpeed = 7.8;
 
     this.smoothed.turretAngleRad = dampValue(this.smoothed.turretAngleRad, t.turretAngleRad, dampSpeed, safeDt);
+    this.smoothed.goniometerIndexRad = dampValue(
+      this.smoothed.goniometerIndexRad,
+      t.goniometerIndexRad,
+      dampSpeed,
+      safeDt,
+    );
+    this.smoothed.armYawOffsetRad = dampValue(this.smoothed.armYawOffsetRad, t.armYawOffsetRad, dampSpeed, safeDt);
+    this.smoothed.armPitchOffsetRad = dampValue(
+      this.smoothed.armPitchOffsetRad,
+      t.armPitchOffsetRad,
+      dampSpeed,
+      safeDt,
+    );
+    this.smoothed.carriageScanPos = dampValue(this.smoothed.carriageScanPos, t.carriageScanPos, dampSpeed, safeDt);
+    this.smoothed.carriageScanSpeed = dampValue(
+      this.smoothed.carriageScanSpeed,
+      t.carriageScanSpeed,
+      dampSpeed,
+      safeDt,
+    );
     this.smoothed.beamIntensity = dampValue(this.smoothed.beamIntensity, t.beamIntensity, dampSpeed, safeDt);
     this.smoothed.rainbowSpread = dampValue(this.smoothed.rainbowSpread, t.rainbowSpread, dampSpeed, safeDt);
     this.smoothed.rainbowOpacity = dampValue(this.smoothed.rainbowOpacity, t.rainbowOpacity, dampSpeed, safeDt);
@@ -1463,24 +1578,21 @@ export class LivingOpticsWorld {
       dampSpeed,
       safeDt,
     );
-    this.smoothed.tabletInspect = dampValue(this.smoothed.tabletInspect, t.tabletInspect, dampSpeed, safeDt);
-    this.smoothed.signOffLift = dampValue(this.smoothed.signOffLift, t.signOffLift, dampSpeed, safeDt);
     this.smoothed.pilotBeamOpacity = dampValue(
       this.smoothed.pilotBeamOpacity,
       t.pilotBeamOpacity,
       dampSpeed,
       safeDt,
     );
-    this.smoothed.headYawRad = dampValue(this.smoothed.headYawRad, t.headYawRad, dampSpeed, safeDt);
-    this.smoothed.headPitchRad = dampValue(this.smoothed.headPitchRad, t.headPitchRad, dampSpeed, safeDt);
 
     this.micrometerAngle += safeDt * this.smoothed.micrometerSpinRate;
+    this.carriageSweepPhase += safeDt * this.smoothed.carriageScanSpeed;
+    this.leadScrewAngle += safeDt * (1.8 + this.smoothed.carriageScanSpeed * 4.5);
 
     this.applyRigTransforms(
       elapsedSec,
       this.smoothed,
       frame.pulseWave,
-      frame.breathCycle,
       frame.photonFlowOffset,
     );
   }
@@ -1489,53 +1601,99 @@ export class LivingOpticsWorld {
     elapsedSec: number,
     s: OpticsChoreographyTargets,
     pulseWave: number,
-    breathCycle: number,
     photonFlow: number,
   ): void {
-    // 1. Chief Optical Physicist subtle breathing, head tracking & articulated hand poses
-    this.torsoGroup.position.y = 1.76 + breathCycle * 0.012;
-    this.torsoGroup.rotation.x = 0.03 + s.tabletInspect * 0.04 - s.signOffLift * 0.03;
-
-    this.headGroup.rotation.y = s.headYawRad + Math.sin(elapsedSec * 0.9) * 0.05;
-    this.headGroup.rotation.x = s.headPitchRad + breathCycle * 0.025;
-
-    // Left arm reaches smoothly to Brass Micrometer Lens Mount, with active turning motion in Phase 1
-    const dialWiggle = Math.sin(this.micrometerAngle * 2.4) * 0.045 * Math.min(1, s.micrometerSpinRate);
-    this.leftArmGroup.rotation.x = -0.68 - s.pilotBeamOpacity * 0.14 + s.signOffLift * 0.16;
-    this.leftArmGroup.rotation.z = 0.12 - s.signOffLift * 0.08;
-    this.leftForearmGroup.rotation.x = -0.44 + dialWiggle - s.signOffLift * 0.35;
-    this.leftForearmGroup.rotation.z = -0.06;
-
-    // Right arm holds illuminated tablet: rests by console -> raises to inspect -> lifts on Spectral Lock sign-off
-    this.rightArmGroup.rotation.x =
-      -0.46 - s.tabletInspect * 0.48 - s.signOffLift * 0.34;
-    this.rightArmGroup.rotation.z = -0.14 - s.signOffLift * 0.18;
-    this.rightForearmGroup.rotation.x =
-      -0.62 - s.tabletInspect * 0.42 - s.signOffLift * 0.28 + Math.sin(elapsedSec * 1.4) * 0.02;
-    this.rightForearmGroup.rotation.z = 0.18 + s.tabletInspect * 0.14;
-
-    // Brass Micrometer Drum rotation & Pilot Beam
-    this.micrometerDrum.rotation.x = this.micrometerAngle;
-    this.pilotBeamMat.opacity = (0.14 + s.pilotBeamOpacity * 0.36) * (0.86 + 0.14 * pulseWave);
-    this.pilotBeamCoreMat.opacity = (0.28 + s.pilotBeamOpacity * 0.62) * (0.9 + 0.1 * pulseWave);
-
-    // Tablet & Console status colors reflect active phase smoothly
+    // Phase accent color
     this.scratchColorA.copy(this.colorAmber);
     if (this.activePhase === 'prism_split') this.scratchColorA.copy(this.colorCyan);
     else if (this.activePhase === 'caustic_focus') this.scratchColorA.copy(this.colorViolet);
     else if (this.activePhase === 'spectral_lock') this.scratchColorA.copy(this.colorEmerald);
 
-    this.consoleStatusMat.color.copy(this.scratchColorA);
-    this.tabletScreenMat.emissive.copy(this.scratchColorA);
-    this.tabletScreenMat.emissiveIntensity = 0.72 + s.tabletInspect * 0.65 + pulseWave * 0.22;
+    const incidentNorm = (this.incidentDeg - 48) / 30; // ~ -1.26 .. +1.0
+    const apexNorm = (this.prismApexDeg - 60) / 15;
 
-    // 2. Motorized Robotic Beam-Splitter Turret & Crystal Prism
-    this.turretHeadGroup.rotation.y = s.turretAngleRad + Math.sin(elapsedSec * 1.2) * 0.025;
-    this.turretCrystalMesh.rotation.y = s.turretAngleRad * 0.55 + elapsedSec * 0.18;
+    // 1A. Motorized Rotary Goniometer Stage & Worm-Gear Stepper Drive
+    const gonioAngle =
+      s.goniometerIndexRad + incidentNorm * 0.52 + apexNorm * 0.14 + Math.sin(elapsedSec * 0.85) * 0.025;
+    this.goniometerRotaryGroup.rotation.y = gonioAngle;
+    this.goniometerRingMat.color.copy(this.scratchColorA);
+    this.goniometerRingMat.opacity = 0.40 + pulseWave * 0.28 + s.coherenceLock * 0.22;
+
+    this.wormDriveGroup.rotation.x = this.micrometerAngle * 2.4 + gonioAngle * 6.0;
+    this.wormLedMat.color.copy(this.scratchColorA);
+
+    // 1B. Articulated 3-Axis Brass/Black-Anodized Micrometer Alignment Arm
+    const armSweep = Math.sin(elapsedSec * 1.15) * 0.032;
+    this.armYawGroup.rotation.y =
+      ARM_BASE_YAW_RAD + s.armYawOffsetRad + incidentNorm * 0.22 + armSweep;
+
+    const lowerPitch = 1.12 + s.armPitchOffsetRad * 0.52 + Math.sin(elapsedSec * 0.9) * 0.018;
+    const elbowPitch = -1.02 + s.armPitchOffsetRad * 0.45 - Math.sin(elapsedSec * 0.9) * 0.014;
+    this.armLowerGroup.rotation.z = lowerPitch;
+    this.armElbowGroup.rotation.z = elbowPitch;
+    // Stabilize wrist optical head pointing gently down toward the BK7 prism optical center
+    this.armWristGroup.rotation.z = -(lowerPitch + elbowPitch) - 0.18 + Math.sin(elapsedSec * 1.6) * 0.015;
+
+    this.armLeadScrew.rotation.x = this.micrometerAngle * 1.8;
+    this.micrometerDrum.rotation.z = this.micrometerAngle;
+    this.armStatusLedMat.color.copy(this.scratchColorA);
+    this.armBaseHaloMat.color.copy(this.scratchColorA);
+    this.armBaseHaloMat.opacity = 0.42 + pulseWave * 0.28 + s.coherenceLock * 0.22;
+
+    this.pilotBeamMat.color.copy(this.scratchColorA);
+    this.pilotBeamMat.opacity = (0.14 + s.pilotBeamOpacity * 0.38) * (0.86 + 0.14 * pulseWave);
+    this.pilotBeamCoreMat.opacity = (0.28 + s.pilotBeamOpacity * 0.64) * (0.9 + 0.1 * pulseWave);
+
+    // 2A. Rail-Mounted 7-Band Spectral Photometer Detector Carriage
+    // Glides smoothly across the rainbow exit plane; locks to emerald center on Spectral Lock
+    const scanAmp =
+      (1.0 - s.coherenceLock * 0.82) *
+      (0.28 + 0.66 * Math.max(this.dispersionSpreadNorm, s.rainbowSpread));
+    const rawCarriageNorm =
+      s.carriageScanPos * (1.0 - s.coherenceLock * 0.85) +
+      Math.sin(this.carriageSweepPhase) * scanAmp;
+    this.currentCarriageNorm = Math.max(-0.96, Math.min(0.96, rawCarriageNorm));
+
+    // Local rail center is z = -0.04, safe glide span +-0.38m along frosted exit plane
+    this.mainCarriageGroup.position.z = -0.04 + this.currentCarriageNorm * 0.36;
+    this.mainLeadScrew.rotation.z = this.leadScrewAngle;
+    this.mainStepperLedMat.color.copy(this.scratchColorA);
+
+    // Evaluate live intercepted wavelength color & drive all 7 Wavelength Lock LEDs!
+    let closestDist = 999;
+    this.scratchColorC.copy(this.colorEmerald);
+    for (let i = 0; i < this.mainLeds.length; i++) {
+      const led = this.mainLeds[i];
+      const dist = Math.abs(led.bandPos - this.currentCarriageNorm);
+      if (dist < closestDist) {
+        closestDist = dist;
+        this.scratchColorC.copy(led.color);
+      }
+      const proximity = Math.max(0, 1.0 - dist / 0.46);
+      const activeMix = Math.min(1, 0.34 + proximity * 0.66 + s.coherenceLock * 0.66);
+      led.mat.color.copy(this.colorDarkLed).lerp(led.color, activeMix);
+    }
+
+    // If TIR is active or Spectral Lock is engaged, blend aperture indicator smoothly
+    this.scratchColorB.copy(this.scratchColorC).lerp(this.colorEmerald, s.coherenceLock * 0.75);
+    if (this.tirRatio > 0.35) {
+      this.scratchColorB.lerp(this.colorAmber, 0.45);
+    }
+    this.mainApertureMat.color.copy(this.scratchColorB);
+    this.mainCursorBeamMat.color.copy(this.scratchColorB);
+    this.mainCursorBeamMat.opacity = 0.42 + s.rainbowOpacity * 0.38 + pulseWave * 0.14;
+
+    // 3. Rear-Left Benchtop Telemetry Console Status Bar
+    this.consoleStatusMat.color.copy(this.scratchColorA);
+
+    // 2B. Foreground Motorized Robotic Beam-Splitter Turret & Crystal Prism
+    const turretAngle = s.turretAngleRad + incidentNorm * 0.34 + Math.sin(elapsedSec * 1.2) * 0.025;
+    this.turretHeadGroup.rotation.y = turretAngle;
+    this.turretCrystalMesh.rotation.y = turretAngle * 0.55 + elapsedSec * 0.18;
     this.turretRingMat.color.copy(this.scratchColorA);
     this.turretRingMat.opacity = 0.52 + pulseWave * 0.38;
 
-    // Input ruby/white coherent beam + sliding photon pulses
+    // Foreground Coherent Ruby/White Input Beam + gliding photon pulses
     const beamGain = s.beamIntensity * (0.90 + 0.10 * pulseWave);
     this.inputBeamCoreMat.opacity = 0.84 * beamGain;
     this.inputBeamSheathMat.opacity = 0.46 * beamGain;
@@ -1546,9 +1704,21 @@ export class LivingOpticsWorld {
       this.inputPulseMeshes[i].position.x = -1.00 + frac * inputLen;
     }
 
-    // 3. 5-Band Rainbow Dispersion Rays + Spectrometer Detector Channels + Console Bars
-    const maxFanZ = 0.36 * (0.04 + 0.96 * s.rainbowSpread);
-    const maxFanY = 0.065 * (0.06 + 0.94 * s.rainbowSpread);
+    // Foreground Gliding 5-Band Photometer Sensor Carriage (phase-shifted slightly for rich organic motion)
+    const foreCarriageNorm = Math.max(
+      -0.95,
+      Math.min(0.95, Math.sin(this.carriageSweepPhase * 1.1 + 0.9) * scanAmp),
+    );
+    this.foreCarriageGroup.position.z = foreCarriageNorm * 0.31;
+    this.foreLeadScrew.rotation.z = -this.leadScrewAngle * 0.85;
+
+    // 5-Band Rainbow Dispersion Rays + Detector Photodiodes + 5 Wavelength Lock LEDs + Console Bars
+    const effectiveSpread = Math.min(1.0, s.rainbowSpread * (0.78 + 0.32 * this.dispersionSpreadNorm));
+    const maxFanZ = 0.36 * (0.04 + 0.96 * effectiveSpread);
+    const maxFanY = 0.065 * (0.06 + 0.94 * effectiveSpread);
+    let foreClosestDist = 999;
+    this.scratchColorC.copy(this.colorEmerald);
+
     for (let i = 0; i < this.spectralRays.length; i++) {
       const ray = this.spectralRays[i];
       const dz = ray.spreadNorm * maxFanZ;
@@ -1567,17 +1737,33 @@ export class LivingOpticsWorld {
       ray.pulseMesh.position.set(pFrac, 0, 0);
       ray.pulseMat.opacity = Math.min(0.98, s.rainbowOpacity * 0.96);
 
-      // Photodiode channels glow brighter as rainbow dispersion hits them
-      ray.detectorBarMat.emissiveIntensity =
-        0.48 + s.rainbowOpacity * 1.35 * bandPulse + s.coherenceLock * 0.55;
+      const foreDist = Math.abs(ray.spreadNorm - foreCarriageNorm);
+      if (foreDist < foreClosestDist) {
+        foreClosestDist = foreDist;
+        this.scratchColorC.setHex(ray.baseHex);
+      }
+      const foreProximity = Math.max(0, 1.0 - foreDist / 0.55);
 
-      // Console spectrum analyzer bars animate rhythmically
-      const barH = 0.32 + 0.68 * (0.28 + 0.58 * s.rainbowOpacity * (0.65 + 0.35 * Math.sin(elapsedSec * 3.2 + i * 1.3)));
+      const detMix = Math.min(1, 0.36 + s.rainbowOpacity * 0.45 * bandPulse + foreProximity * 0.42 + s.coherenceLock * 0.32);
+      ray.detectorBarMat.color.copy(this.colorDarkLed).lerp(ray.baseColor, detMix);
+
+      const ledMix = Math.min(1, 0.32 + foreProximity * 0.68 + s.coherenceLock * 0.68);
+      ray.foreLedMat.color.copy(this.colorDarkLed).lerp(ray.baseColor, ledMix);
+
+      const barH =
+        0.32 +
+        0.68 *
+          (0.28 +
+            0.58 * s.rainbowOpacity * (0.65 + 0.35 * Math.sin(elapsedSec * 3.2 + i * 1.3)));
       ray.consoleBarMesh.scale.y = barH;
-      ray.consoleBarMat.emissiveIntensity = 0.7 + s.rainbowOpacity * 0.9;
+      ray.consoleBarMat.color
+        .copy(this.colorDarkLed)
+        .lerp(ray.baseColor, Math.min(1, 0.55 + s.rainbowOpacity * 0.45));
     }
 
-    // 4. Spectrometer Coherence Crown Halo + Detector Glow
+    this.foreApertureMat.color.copy(this.scratchColorC).lerp(this.colorEmerald, s.coherenceLock * 0.7);
+
+    // Spectrometer Coherence Crown Halo + Detector Glow
     this.detectorCrownGroup.rotation.y = elapsedSec * (0.45 + s.coherenceLock * 0.85);
     const crownScale = 0.88 + s.coherenceLock * 0.24 + pulseWave * 0.05;
     this.detectorCrownGroup.scale.set(crownScale, 1, crownScale);
@@ -1587,7 +1773,7 @@ export class LivingOpticsWorld {
     this.detectorApertureGlowMat.color.copy(this.scratchColorB);
     this.detectorApertureGlowMat.opacity = 0.16 + s.rainbowOpacity * 0.22 + s.coherenceLock * 0.22;
 
-    // 5. Caustic Focal Halo & Bench Coherence Calibration Rings
+    // 4. Caustic Focal Halo & Bench Coherence Calibration Rings
     const focalContract = 1.18 - s.causticFocus * 0.32 + Math.sin(elapsedSec * 2.8) * 0.04;
     this.causticFocalGroup.scale.set(focalContract, 1, focalContract);
     this.causticVernierRing.rotation.z = elapsedSec * (0.55 + s.causticFocus * 0.65);

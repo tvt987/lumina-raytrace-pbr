@@ -835,12 +835,13 @@ export class ZeissOpticalBenchScene {
     this.selectionRing.position.set(PRISM_CENTER.x, 0.018, PRISM_CENTER.z);
     this.scene.add(this.selectionRing);
 
-    // 12. Wave 18 Living World & Interactive Photonics Actors (ZERO PointLights!)
+    // 12. Wave 21A Zeiss Darkroom Motorized Optics Robotics (ZERO PointLights, ZERO human figures!)
     this.livingWorld = new LivingOpticsWorld({
       obsidianMat,
       brassMat,
       titaniumMat,
     });
+    registry.track(this.livingWorld);
     this.scene.add(this.livingWorld.root);
   }
 
@@ -963,6 +964,13 @@ export class ZeissOpticalBenchScene {
     const dispStrength = Math.min(2.2, Math.max(0.2, 65 / Math.max(disp.abbeNumber, 15)));
     const spreadNorm = Math.min(1.0, disp.angularSpreadDeg / 10.5);
 
+    this.livingWorld.syncOpticsParams({
+      incidentDeg: material.incidentDeg,
+      prismApexDeg: material.prismApexDeg,
+      dispersionSpreadNorm: spreadNorm,
+      tirRatio,
+    });
+
     this.backdropMat.uniforms.uLabMode.value = labModeVal;
     this.backdropMat.uniforms.uWipeX.value = state.wipeX;
     this.backdropMat.uniforms.uWipeEnabled.value = wipeVal;
@@ -1077,6 +1085,9 @@ export class ZeissOpticalBenchScene {
     this.titaniumRingMesh.rotation.y = 0.35 + Math.sin(elapsedSec * 0.45) * 0.14;
 
     this.livingWorld.update(dt, elapsedSec);
+
+    // Synchronize BK7 glass prism micro-indexing cleanly with the motorized rotary goniometer
+    this.prismMesh.rotation.y = this.livingWorld.getGoniometerMicroIndexRad();
 
     const causticBoost = this.livingWorld.getCausticBoostFactor();
     this.causticFloorMat.uniforms.uIntensity.value = 0.95 * causticBoost;

@@ -39,7 +39,7 @@ Modern VFX Lookdev pipelines, optical CAD calibration benches, and physically-ba
 | Mô-đun (Module) | Phạm Vi Vật Lý & Kỹ Thuật (Physics & Engineering Scope) | Tệp Mã Nguồn Chính (Source Files) |
 | :--- | :--- | :--- |
 | **Zeiss 3D Optical Bench** | 4 mẫu vật hiệu chuẩn (`Prism`, `Gold Knot`, `Titanium Ring`, `ColorChecker 24-patch`), thanh gạt đơn lượt không dùng FBO (`Single-Scatter GGX` vs `MIS Multi-Bounce`), bản đồ nhiệt BVH, và đầu dò BRDF điểm ảnh trực tiếp bằng Raycaster. | `OpticalStudioStage.tsx`, `opticalBenchScene.ts`, `opticalShaders.ts` |
-| **Living Optics Lab (4 Phases)** | Đạo diễn hoạt cảnh quang học 4 pha tất định với Nhà Vật Lý Quang Học Trưởng, bàn vi cấp đồng thau, tháp lăng kính cơ giới, chùm 5 dải cầu vồng quang phổ và máy đo quang phổ vòng khóa đồng bộ. | `opticsActivityDirector.ts`, `livingOpticsActors.ts` |
+| **Living Optics Lab (4 Phases)** | Đạo diễn hoạt cảnh quang học 4 pha tất định với Goniometer xoay cơ giới, cánh tay vi cấp đồng thau 3 trục, tháp tách tia tinh thể, chùm 5 dải cầu vồng quang phổ và xe trượt cảm biến quang phổ dọc ray tuyến tính. | `opticsActivityDirector.ts`, `livingOpticsActors.ts` |
 | **Cook-Torrance GGX & Prism Lab** | Đồ thị thùy phản xạ cực GGX, lát cắt góc `[-88, +88]` độ, tích phân bảo toàn năng lượng bán cầu `32x32`, tán sắc Cauchy 5 môi trường quang học (`BK7`, `SF11`, `Sapphire`, `Diamond`, `Fused Silica`) và đường cong truyền qua Beer-Lambert. | `BrdfPrismTab.tsx`, `opticsTwin.ts`, `app/physics.py` |
 | **SAH-BVH & Veach MIS Bench** | So sánh `Brute-Force O(N)` vs `Median-Split BVH` vs `Binned SAH-BVH` từ `10K` đến `10M` tam giác; hiển thị cây AABB 3D; mô phỏng hội tụ RMSE/PSNR (`1 -> 4096 SPP`) bằng cầu phương 360 nút tất định. | `BvhMonteCarloTab.tsx`, `ADR-001`, `ADR-002` |
 | **3-Material Comparator** | Đối chiếu trực tiếp 3 cấu hình vật liệu cạnh nhau theo `F0`, `alpha`, đỉnh `D_GGX`, số `Abbe Vd`, truyền qua `T(550nm)`, albedo bán cầu và hệ số bù đa tán xạ Kulla-Conty. | `DeepWorkbench.tsx` |
@@ -47,14 +47,14 @@ Modern VFX Lookdev pipelines, optical CAD calibration benches, and physically-ba
 
 ---
 
-## 4. Thế Giới Sống 3D — Nhân Vật & Thiết Bị Hoạt Cảnh (Living World 3D Actors)
+## 4. Hệ Thiết Bị Quang Cơ Cơ Giới 3D — Living Optics Robotics (Non-Human Interactive Instruments)
 
-Trong cảnh 3D bàn quang học (`src/graphics/livingOpticsActors.ts`), hệ thống vận hành một vòng thí nghiệm sống liên tục với **0 PointLights** và **0 cấp phát bộ nhớ trên từng khung hình**:
+Trong cảnh 3D bàn quang học (`src/graphics/livingOpticsActors.ts`), hệ thống vận hành một vòng thí nghiệm quang cơ Zeiss hoàn toàn tự động hóa với **0 PointLights** và **0 cấp phát bộ nhớ trên từng khung hình**:
 
-- **Chief Optical Physicist (Nhà Vật Lý Quang Học Trưởng)**: Nhân vật 3D có khớp động toàn thân (thân, đầu, cánh tay trái/phải, cẳng tay), mặc áo choàng phòng lab trắng vạt mở trên áo cổ lọ obsidian, đeo thẻ Photonics Chief, kính bảo hộ laser màu hổ phách trong suốt (`opacity: 0.22`) giữ nguyên độ rõ khuôn mặt, tay trái tinh chỉnh trống vi cấp đồng thau (brass micrometer drum) và tay phải cầm máy tính bảng chẩn đoán phát sáng.
-- **Illuminated Spectral Console & Brass Micrometer Mount**: Bảng điều khiển phân tích 5 thanh quang phổ thời gian thực và giá đỡ thấu kính chuẩn trực đồng thau phát tia dẫn hướng (alignment pilot beam) chiếu thẳng lên bàn lăng kính.
-- **Foreground Dispersion Laser & Motorized Crystal Turret**: Súng phát tia laser vỏ nhôm phay có cánh tản nhiệt bắn chùm tia ruby/trắng mang 3 xung photon trượt liên tục vào tháp xoay lăng kính tinh thể cơ giới.
-- **5-Band Rainbow Rays & Spectrometer Detector**: Chùm tách 5 bước sóng đặc trưng (`660nm Red`, `595nm Amber`, `530nm Emerald`, `480nm Cyan`, `425nm Violet`) chiếu lên 5 kênh diode quang trên máy quang phổ có vương miện khóa đồng bộ màu ngọc lục bảo (`detectorCrownGroup`) và cụm vòng tụ quang khúc xạ (`causticFocalGroup`) áp sát mặt bàn M6.
+- **Motorized Rotary Goniometer & Articulated Micrometer Alignment Arm (Goniometer Xoay Cơ Giới & Cánh Tay Vi Cấp 3 Trục)**: Vòng bánh răng đồng thau 24 răng (`InstancedMesh`) kết hợp mô-tơ bước trục vít (NEMA-23 worm-gear drive) bao quanh đế lăng kính BK7 và cánh tay căn chỉnh vi cấp bằng đồng thau / nhôm đen anod hóa 3 trục khớp động, tự động xoay chỉ mục lăng kính và đồng bộ góc tách tia theo cả góc tia tới (`incidentDeg`) lẫn 4 pha thí nghiệm.
+- **Rail-Mounted Spectral Photometer Detector Carriage (Xe Trượt Cảm Biến Quang Phổ Dọc Ray Tuyến Tính)**: Thanh ray dẫn hướng kép bằng titan phay kèm trục vít me đồng thau quay liên tục đặt dọc mặt phẳng ló của quạt tán sắc 7 dải Cauchy và 5 dải cầu vồng laser; xe trượt cảm biến tự động quét cắt từng dải bước sóng kèm mảng đèn LED khóa bước sóng (`675nm - 415nm` và `660nm - 425nm`) phát sáng thời gian thực.
+- **Foreground Dispersion Laser & Motorized Crystal Beam Splitter**: Nguồn laser chuẩn trực vỏ nhôm phay có cánh tản nhiệt bắn chùm tia ruby/trắng mang 3 xung photon trượt liên tục vào tháp tách tia lăng kính tinh thể cơ giới.
+- **Benchtop Spectral Telemetry Console & Coherence Rings**: Cụm thiết bị phân tích phổ để bàn hiển thị 5 thanh phổ trực tiếp, vương miện khóa đồng bộ màu ngọc lục bảo (`detectorCrownGroup`) và cụm vòng tụ quang khúc xạ (`causticFocalGroup`) áp sát mặt bàn M6.
 
 ---
 

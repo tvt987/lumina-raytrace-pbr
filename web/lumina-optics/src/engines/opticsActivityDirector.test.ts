@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
 import {
   OPTICS_ACTIVITY_PHASES,
   OPTICS_PHASE_ORDER,
@@ -11,11 +12,19 @@ import {
   toggleOpticsAutoCycle,
 } from './opticsActivityDirector';
 import { TRANSLATIONS } from '../i18n/translations';
+import { LivingOpticsWorld } from '../graphics/livingOpticsActors';
+import livingActorsRaw from '../graphics/livingOpticsActors.ts?raw';
+import directorRaw from './opticsActivityDirector.ts?raw';
+import tourRaw from './opticsCameraTour.ts?raw';
+import translationsRaw from '../i18n/translations.ts?raw';
+import benchRaw from '../graphics/opticalBenchScene.ts?raw';
 
 const EMOJI_PATTERN = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
+const FORBIDDEN_HUMAN_PATTERN =
+  /physicist|Nhà Vật Lý|\blabCoatMat\b|\bskinMat\b|\bheadGroup\b|\bphysicistRoot\b|\btabletScreenMat\b/i;
 
-describe('Optics Activity Director — Wave 18 Living World Choreography', () => {
-  it('defines 4 ordered bilingual experiment phases with distinct physical targets', () => {
+describe('Optics Activity Director — Wave 21A Zeiss Motorized Optical Robotics', () => {
+  it('defines 4 ordered bilingual experiment phases with distinct motorized optomechanical targets', () => {
     expect(OPTICS_ACTIVITY_PHASES).toHaveLength(4);
     expect(OPTICS_PHASE_ORDER).toEqual([
       'laser_align',
@@ -32,6 +41,8 @@ describe('Optics Activity Director — Wave 18 Living World Choreography', () =>
       expect(EMOJI_PATTERN.test(phase.labelVi)).toBe(false);
       expect(EMOJI_PATTERN.test(phase.summaryEn)).toBe(false);
       expect(EMOJI_PATTERN.test(phase.summaryVi)).toBe(false);
+      expect(FORBIDDEN_HUMAN_PATTERN.test(phase.summaryEn)).toBe(false);
+      expect(FORBIDDEN_HUMAN_PATTERN.test(phase.summaryVi)).toBe(false);
     }
 
     const align = getOpticsPhaseSpec('laser_align').targets;
@@ -43,10 +54,11 @@ describe('Optics Activity Director — Wave 18 Living World Choreography', () =>
     expect(align.pilotBeamOpacity).toBeGreaterThan(caustic.pilotBeamOpacity);
     expect(split.rainbowSpread).toBeGreaterThan(align.rainbowSpread);
     expect(split.turretAngleRad).toBeGreaterThan(align.turretAngleRad);
+    expect(split.goniometerIndexRad).toBeGreaterThan(align.goniometerIndexRad);
     expect(caustic.causticFocus).toBeGreaterThan(split.causticFocus);
-    expect(caustic.tabletInspect).toBeGreaterThan(align.tabletInspect);
+    expect(caustic.carriageScanSpeed).toBeGreaterThan(align.carriageScanSpeed);
     expect(lock.coherenceLock).toBe(1.0);
-    expect(lock.signOffLift).toBe(1.0);
+    expect(lock.carriageScanSpeed).toBeLessThan(caustic.carriageScanSpeed);
   });
 
   it('cycles deterministically through all 4 phases when autoCycle is enabled', () => {
@@ -88,7 +100,6 @@ describe('Optics Activity Director — Wave 18 Living World Choreography', () =>
     expect(s1.phaseElapsedSec).toBe(0);
     expect(s1.transitionCount).toBe(1);
 
-    // Stepping for >10s while autoCycle=false stays pinned on prism_split
     let pinned = s1;
     for (let i = 0; i < 240; i++) {
       pinned = stepOpticsDirector(pinned, 0.05);
@@ -96,7 +107,6 @@ describe('Optics Activity Director — Wave 18 Living World Choreography', () =>
     expect(pinned.activePhase).toBe('prism_split');
     expect(pinned.transitionCount).toBe(1);
 
-    // Re-enabling autoCycle allows progression again
     const resumed = toggleOpticsAutoCycle(pinned);
     expect(resumed.autoCycle).toBe(true);
     const next = stepOpticsDirector(resumed, 0.05);
@@ -111,14 +121,14 @@ describe('Optics Activity Director — Wave 18 Living World Choreography', () =>
       expect(frame.phaseProgress).toBeLessThanOrEqual(1);
       expect(frame.pulseWave).toBeGreaterThanOrEqual(0);
       expect(frame.pulseWave).toBeLessThanOrEqual(1);
-      expect(frame.breathCycle).toBeGreaterThanOrEqual(-1);
-      expect(frame.breathCycle).toBeLessThanOrEqual(1);
+      expect(frame.scanSweepWave).toBeGreaterThanOrEqual(-1);
+      expect(frame.scanSweepWave).toBeLessThanOrEqual(1);
       expect(frame.photonFlowOffset).toBeGreaterThanOrEqual(0);
       expect(frame.photonFlowOffset).toBeLessThan(1);
     }
   });
 
-  it('keeps EN and VI Living Experiment Bar dictionary labels clean and emoji-free', () => {
+  it('keeps EN and VI Living Experiment Bar dictionary labels clean, non-human, and emoji-free', () => {
     for (const locale of ['en', 'vi'] as const) {
       const lab = TRANSLATIONS[locale].stage.livingLab;
       expect(lab.barLabel.length).toBeGreaterThan(5);
@@ -130,5 +140,66 @@ describe('Optics Activity Director — Wave 18 Living World Choreography', () =>
         expect(EMOJI_PATTERN.test(lab.cues[id])).toBe(false);
       }
     }
+  });
+
+  it('enforces Wave 21A zero-human-actor and zero-PointLight guarantees across living optics modules', () => {
+    expect(FORBIDDEN_HUMAN_PATTERN.test(livingActorsRaw)).toBe(false);
+    expect(FORBIDDEN_HUMAN_PATTERN.test(directorRaw)).toBe(false);
+    expect(FORBIDDEN_HUMAN_PATTERN.test(tourRaw)).toBe(false);
+    expect(FORBIDDEN_HUMAN_PATTERN.test(translationsRaw)).toBe(false);
+
+    expect(livingActorsRaw).not.toMatch(/new\s+THREE\.PointLight/);
+    expect(benchRaw).not.toMatch(/new\s+THREE\.PointLight/);
+  });
+
+  it('synchronizes motorized goniometer & linear-rail spectral photometer carriage cleanly and disposes', () => {
+    const obsidianMat = new THREE.MeshStandardMaterial({ color: '#1a1e28' });
+    const brassMat = new THREE.MeshStandardMaterial({ color: '#d4a84f' });
+    const titaniumMat = new THREE.MeshStandardMaterial({ color: '#b7c7d8' });
+
+    const world = new LivingOpticsWorld({ obsidianMat, brassMat, titaniumMat });
+    expect(world.root.getObjectByName('MotorizedPrismGoniometer')).toBeDefined();
+    expect(world.root.getObjectByName('MicrometerAlignmentArm')).toBeDefined();
+    expect(world.root.getObjectByName('SpectralPhotometerRail')).toBeDefined();
+    expect(world.root.getObjectByName('SpectralPhotometerCarriage')).toBeDefined();
+
+    world.syncOpticsParams({
+      incidentDeg: 32,
+      prismApexDeg: 60,
+      dispersionSpreadNorm: 0.4,
+      tirRatio: 0,
+    });
+    world.setPhase('laser_align', true);
+    const lowAngleIdx = world.getGoniometerMicroIndexRad();
+
+    world.syncOpticsParams({
+      incidentDeg: 68,
+      prismApexDeg: 65,
+      dispersionSpreadNorm: 0.9,
+      tirRatio: 0,
+    });
+    world.setPhase('prism_split', true);
+    const highAngleIdx = world.getGoniometerMicroIndexRad();
+    expect(highAngleIdx).toBeGreaterThan(lowAngleIdx);
+
+    // Advance photometer carriage scan across caustic_focus and confirm bounded motion
+    world.setPhase('caustic_focus', false);
+    const positions = new Set<number>();
+    for (let i = 0; i < 40; i++) {
+      world.update(0.05, i * 0.05);
+      const pos = world.getCarriageNormalizedPos();
+      expect(pos).toBeGreaterThanOrEqual(-1);
+      expect(pos).toBeLessThanOrEqual(1);
+      positions.add(Math.round(pos * 100));
+    }
+    expect(positions.size).toBeGreaterThan(8);
+
+    world.setPhase('spectral_lock', true);
+    expect(world.getCoherenceLockFactor()).toBeCloseTo(1.0, 4);
+
+    world.dispose();
+    obsidianMat.dispose();
+    brassMat.dispose();
+    titaniumMat.dispose();
   });
 });

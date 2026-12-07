@@ -46,7 +46,7 @@ lumina-raytrace-pbr/
 │       ├── engines/opticsActivityDirector.ts# 4-phase deterministic Living Optics state machine
 │       ├── graphics/studioStageRuntime.ts   # Adaptive GPU/SwiftShader runtime, FenceSync, Zero-Alloc pool
 │       ├── graphics/opticalBenchScene.ts    # Zeiss M6 bench, 4 specimens, 1-draw-call merged beams
-│       ├── graphics/livingOpticsActors.ts   # Chief Physicist, motorized turret, 5-band rainbow, spectrometer
+│       ├── graphics/livingOpticsActors.ts   # Motorized goniometer, micrometer arm, linear-rail photometer carriage, 5-band rainbow
 │       ├── graphics/opticalShaders.ts       # 5 custom GLSL shaders with single-pass zero-FBO wipe
 │       ├── graphics/proceduralPbrFoundry.ts # 26 procedural DataTextures + DisposableRegistry
 │       ├── graphics/proceduralPmrem.ts      # AtelierSoftboxPMREM & ObsidianLabPMREM pre-baked rigs

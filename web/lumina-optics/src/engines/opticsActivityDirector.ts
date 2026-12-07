@@ -8,17 +8,18 @@ export type OpticsPhaseAccent = 'amber' | 'cyan' | 'violet' | 'emerald';
 
 export interface OpticsChoreographyTargets {
   readonly turretAngleRad: number;
+  readonly goniometerIndexRad: number;
+  readonly armYawOffsetRad: number;
+  readonly armPitchOffsetRad: number;
+  readonly carriageScanPos: number;
+  readonly carriageScanSpeed: number;
   readonly beamIntensity: number;
   readonly rainbowSpread: number;
   readonly rainbowOpacity: number;
   readonly causticFocus: number;
   readonly coherenceLock: number;
   readonly micrometerSpinRate: number;
-  readonly tabletInspect: number;
-  readonly signOffLift: number;
   readonly pilotBeamOpacity: number;
-  readonly headYawRad: number;
-  readonly headPitchRad: number;
 }
 
 export interface OpticsActivityPhaseSpec {
@@ -44,24 +45,27 @@ export const OPTICS_ACTIVITY_PHASES: readonly OpticsActivityPhaseSpec[] = [
     labelVi: 'Căn Chỉnh Tia Laser',
     cueEn: 'MICROMETER ZERO',
     cueVi: 'CHỈNH VI CẤP',
-    summaryEn: 'Chief physicist tuning brass micrometer mount to collimate coherent beam',
-    summaryVi: 'Nhà vật lý chỉnh vi cấp đồng thau hội tụ tia laser đồng pha',
+    summaryEn:
+      'Motorized brass micrometer arm zeroes rotary goniometer to collimate coherent beam',
+    summaryVi:
+      'Cánh tay vi cấp đồng thau cơ giới quy chuẩn goniometer hội tụ tia laser đồng pha',
     accent: 'amber',
     accentHex: '#f5a623',
     durationSec: 6.5,
     targets: {
-      turretAngleRad: -0.18,
+      turretAngleRad: -0.22,
+      goniometerIndexRad: -0.24,
+      armYawOffsetRad: -0.14,
+      armPitchOffsetRad: -0.10,
+      carriageScanPos: -0.68,
+      carriageScanSpeed: 0.35,
       beamIntensity: 0.96,
-      rainbowSpread: 0.05,
-      rainbowOpacity: 0.18,
-      causticFocus: 0.32,
+      rainbowSpread: 0.08,
+      rainbowOpacity: 0.22,
+      causticFocus: 0.34,
       coherenceLock: 0.12,
-      micrometerSpinRate: 2.2,
-      tabletInspect: 0.12,
-      signOffLift: 0.0,
+      micrometerSpinRate: 2.6,
       pilotBeamOpacity: 0.96,
-      headYawRad: 0.18,
-      headPitchRad: 0.14,
     },
   },
   {
@@ -71,24 +75,27 @@ export const OPTICS_ACTIVITY_PHASES: readonly OpticsActivityPhaseSpec[] = [
     labelVi: 'Tán Sắc Quang Phổ',
     cueEn: '5-BAND RAINBOW',
     cueVi: 'PHỔ 5 DẢI MÀU',
-    summaryEn: 'Motorized crystal turret fans ruby beam into 5-band spectral dispersion rays',
-    summaryVi: 'Tháp lăng kính quay tách chùm tia thành 5 dải cầu vồng quang phổ',
+    summaryEn:
+      'Rotary goniometer and motorized beam splitter fan spectrum across linear-rail photometer',
+    summaryVi:
+      'Goniometer xoay và bộ tách tia cơ giới trải quang phổ cầu vồng lên ray cảm biến',
     accent: 'cyan',
     accentHex: '#38bdf8',
     durationSec: 7.0,
     targets: {
       turretAngleRad: 0.68,
+      goniometerIndexRad: 0.56,
+      armYawOffsetRad: 0.18,
+      armPitchOffsetRad: 0.08,
+      carriageScanPos: 0.0,
+      carriageScanSpeed: 1.45,
       beamIntensity: 1.0,
       rainbowSpread: 1.0,
       rainbowOpacity: 1.0,
       causticFocus: 0.66,
       coherenceLock: 0.36,
-      micrometerSpinRate: 0.45,
-      tabletInspect: 0.34,
-      signOffLift: 0.0,
-      pilotBeamOpacity: 0.36,
-      headYawRad: 0.36,
-      headPitchRad: 0.10,
+      micrometerSpinRate: 0.65,
+      pilotBeamOpacity: 0.42,
     },
   },
   {
@@ -96,26 +103,29 @@ export const OPTICS_ACTIVITY_PHASES: readonly OpticsActivityPhaseSpec[] = [
     order: 3,
     labelEn: 'Caustic Focus',
     labelVi: 'Hội Tụ Tụ Quang PBR',
-    cueEn: 'REFRACTIVE FOCUS',
-    cueVi: 'TỤ QUANG KHÚC XẠ',
-    summaryEn: 'Refractive caustic halos concentrate sharply on target bench during tablet audit',
-    summaryVi: 'Vòng tụ quang khúc xạ hội tụ sắc nét trên bàn đo khi kiểm chuẩn dữ liệu',
+    cueEn: 'SPECTRAL SCAN',
+    cueVi: 'QUÉT ĐẦU DÒ PHỔ',
+    summaryEn:
+      'Rail-mounted photometer carriage sweeps exit plane logging refractive caustic peak',
+    summaryVi:
+      'Xe trượt quang phổ quét dọc ray tuyến tính đo đỉnh hội tụ tụ quang khúc xạ',
     accent: 'violet',
     accentHex: '#c084fc',
     durationSec: 6.8,
     targets: {
-      turretAngleRad: 0.34,
+      turretAngleRad: 0.36,
+      goniometerIndexRad: 0.24,
+      armYawOffsetRad: 0.08,
+      armPitchOffsetRad: 0.14,
+      carriageScanPos: 0.12,
+      carriageScanSpeed: 2.15,
       beamIntensity: 0.96,
-      rainbowSpread: 0.68,
-      rainbowOpacity: 0.86,
+      rainbowSpread: 0.74,
+      rainbowOpacity: 0.88,
       causticFocus: 1.0,
-      coherenceLock: 0.48,
-      micrometerSpinRate: 0.25,
-      tabletInspect: 0.96,
-      signOffLift: 0.0,
-      pilotBeamOpacity: 0.32,
-      headYawRad: -0.16,
-      headPitchRad: 0.24,
+      coherenceLock: 0.52,
+      micrometerSpinRate: 0.38,
+      pilotBeamOpacity: 0.36,
     },
   },
   {
@@ -125,24 +135,27 @@ export const OPTICS_ACTIVITY_PHASES: readonly OpticsActivityPhaseSpec[] = [
     labelVi: 'Chốt Chuẩn Quang Học',
     cueEn: 'COHERENCE LOCKED',
     cueVi: 'KHÓA ĐỒNG BỘ',
-    summaryEn: 'Emerald optical coherence halo crowns spectrometer and bench as physicist signs off',
-    summaryVi: 'Vòng đồng bộ ngọc lục bảo tỏa sáng trên máy quang phổ khi chốt chuẩn',
+    summaryEn:
+      'Emerald wavelength-lock LEDs and coherence halo stabilize across motorized optical bench',
+    summaryVi:
+      'Đèn LED khóa bước sóng lục bảo và vòng đồng bộ ổn định trên toàn hệ đo cơ giới',
     accent: 'emerald',
     accentHex: '#34d399',
     durationSec: 6.5,
     targets: {
       turretAngleRad: 0.48,
+      goniometerIndexRad: 0.38,
+      armYawOffsetRad: 0.0,
+      armPitchOffsetRad: 0.02,
+      carriageScanPos: 0.0,
+      carriageScanSpeed: 0.22,
       beamIntensity: 1.0,
-      rainbowSpread: 0.88,
-      rainbowOpacity: 0.95,
+      rainbowSpread: 0.90,
+      rainbowOpacity: 0.96,
       causticFocus: 0.84,
       coherenceLock: 1.0,
-      micrometerSpinRate: 0.08,
-      tabletInspect: 0.46,
-      signOffLift: 1.0,
-      pilotBeamOpacity: 0.58,
-      headYawRad: 0.06,
-      headPitchRad: 0.04,
+      micrometerSpinRate: 0.12,
+      pilotBeamOpacity: 0.62,
     },
   },
 ] as const;
@@ -164,7 +177,7 @@ export interface OpticsChoreographyFrame {
   readonly phaseProgress: number;
   readonly targets: OpticsChoreographyTargets;
   readonly pulseWave: number;
-  readonly breathCycle: number;
+  readonly scanSweepWave: number;
   readonly photonFlowOffset: number;
 }
 
@@ -260,7 +273,7 @@ export function evaluateOpticsChoreography(
     phaseProgress: Math.min(1, safePhaseElapsed / Math.max(0.001, spec.durationSec)),
     targets: spec.targets,
     pulseWave: 0.5 + 0.5 * Math.sin(safeTotal * 3.1),
-    breathCycle: Math.sin(safeTotal * 1.65),
+    scanSweepWave: Math.sin(safeTotal * 1.45),
     photonFlowOffset: (safeTotal * 0.72) % 1,
   };
 }

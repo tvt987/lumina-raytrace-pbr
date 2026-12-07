@@ -88,7 +88,7 @@ export interface Dictionary {
     tourBadge: string;
     tourStops: {
       prism_caustic: string;
-      physicist_spectrophotometer: string;
+      goniometer_detector_carriage: string;
       laser_collimator_rail: string;
       full_optical_bench: string;
     };
@@ -327,7 +327,7 @@ export const TRANSLATIONS: Record<Locale, Dictionary> = {
       tourBadge: "TOUR",
       tourStops: {
         prism_caustic: "Glass Prism & Caustic Dispersion",
-        physicist_spectrophotometer: "Senior Optical Physicist & Spectrophotometer",
+        goniometer_detector_carriage: "Motorized Goniometer & Spectral Detector",
         laser_collimator_rail: "Laser Collimator Rail",
         full_optical_bench: "Full Optical Bench",
       },
@@ -345,7 +345,7 @@ export const TRANSLATIONS: Record<Locale, Dictionary> = {
         cues: {
           laser_align: "MICROMETER ZERO",
           prism_split: "5-BAND RAINBOW",
-          caustic_focus: "REFRACTIVE FOCUS",
+          caustic_focus: "SPECTRAL SCAN",
           spectral_lock: "COHERENCE LOCKED",
         },
       },
@@ -568,7 +568,7 @@ export const TRANSLATIONS: Record<Locale, Dictionary> = {
       tourBadge: "TOUR",
       tourStops: {
         prism_caustic: "Lăng Kính & Tụ Quang Tán Sắc",
-        physicist_spectrophotometer: "Nhà Vật Lý & Máy Quang Phổ",
+        goniometer_detector_carriage: "Goniometer Cơ Giới & Đầu Dò Quang Phổ",
         laser_collimator_rail: "Đường Ray Chuẩn Trực Laser",
         full_optical_bench: "Toàn Cảnh Bàn Quang Học",
       },
@@ -586,7 +586,7 @@ export const TRANSLATIONS: Record<Locale, Dictionary> = {
         cues: {
           laser_align: "CHỈNH VI CẤP",
           prism_split: "PHỔ 5 DẢI MÀU",
-          caustic_focus: "TỤ QUANG KHÚC XẠ",
+          caustic_focus: "QUÉT ĐẦU DÒ PHỔ",
           spectral_lock: "KHÓA ĐỒNG BỘ",
         },
       },

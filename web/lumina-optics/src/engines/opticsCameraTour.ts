@@ -3,7 +3,7 @@ import type { SpecimenId } from '../graphics/opticalBenchScene';
 
 export type OpticsTourStopId =
   | 'prism_caustic'
-  | 'physicist_spectrophotometer'
+  | 'goniometer_detector_carriage'
   | 'laser_collimator_rail'
   | 'full_optical_bench';
 
@@ -45,7 +45,7 @@ export interface OpticsTourCameraPose {
 /**
  * 4-Stop Guided Cinematic Camera Tour across the Zeiss Optical Bench:
  * 1. Glass Prism & Caustic Dispersion
- * 2. Senior Optical Physicist & Spectrophotometer
+ * 2. Motorized Goniometer & Spectral Detector Carriage
  * 3. Laser Collimator Rail
  * 4. Full Optical Bench
  */
@@ -64,25 +64,25 @@ export const OPTICS_TOUR_STOPS: readonly OpticsTourStop[] = [
     linkedSpecimen: 'prism',
   },
   {
-    id: 'physicist_spectrophotometer',
+    id: 'goniometer_detector_carriage',
     order: 2,
-    theta: 0.46,
-    phi: 1.22,
-    radius: 3.55,
-    lookAt: [-2.18, 0.98, -1.82],
-    orbitDriftRad: 0.14,
+    theta: 0.34,
+    phi: 1.14,
+    radius: 4.15,
+    lookAt: [0.68, 0.68, 0.34],
+    orbitDriftRad: 0.16,
     durationSec: 5.4,
     transitionSec: 0.85,
     linkedPhase: 'caustic_focus',
-    linkedSpecimen: 'colorchecker',
+    linkedSpecimen: 'prism',
   },
   {
     id: 'laser_collimator_rail',
     order: 3,
-    theta: -0.30,
-    phi: 1.18,
-    radius: 4.15,
-    lookAt: [0.34, 0.54, 1.28],
+    theta: -0.26,
+    phi: 1.16,
+    radius: 4.10,
+    lookAt: [0.42, 0.50, 1.34],
     orbitDriftRad: 0.22,
     durationSec: 5.4,
     transitionSec: 0.85,

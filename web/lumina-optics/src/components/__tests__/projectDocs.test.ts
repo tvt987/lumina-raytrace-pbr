@@ -48,10 +48,12 @@ describe("Lumina Raytrace PBR — 4-File Engineering Dossier & Docs Reader", () 
   it("grounds all 4 standalone docs in real lumina-raytrace-pbr architecture & Living Optics facts", () => {
     expect(overviewDoc).toContain("Cook-Torrance GGX");
     expect(overviewDoc).toContain("SAH-BVH");
-    expect(overviewDoc).toContain("Chief Optical Physicist");
+    expect(overviewDoc).toContain("Motorized Rotary Goniometer");
+    expect(overviewDoc).toContain("Spectral Photometer Detector Carriage");
     expect(overviewDoc).toContain("golden_vectors.json");
 
-    expect(userGuideDoc).toContain("Chief Optical Physicist");
+    expect(userGuideDoc).toContain("Motorized Goniometer");
+    expect(userGuideDoc).toContain("Spectral Photometer Carriage");
     expect(userGuideDoc).toContain("Laser Align");
     expect(userGuideDoc).toContain("Prism Split");
     expect(userGuideDoc).toContain("Caustic Focus");
@@ -59,6 +61,11 @@ describe("Lumina Raytrace PBR — 4-File Engineering Dossier & Docs Reader", () 
     expect(userGuideDoc).toContain("5-BAND RAINBOW");
     expect(userGuideDoc).toContain("Cook-Torrance GGX");
     expect(userGuideDoc).toContain("SAH-BVH");
+
+    // Wave 21A non-human guarantee across all 4 docs
+    for (const doc of rawDocs) {
+      expect(doc.content).not.toMatch(/physicist|Nhà Vật Lý/i);
+    }
 
     expect(techArchDoc).toContain("0 PointLights");
     expect(techArchDoc).toContain("FastAPI");
